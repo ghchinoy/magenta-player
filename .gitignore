@@ -4,6 +4,8 @@
 *.db
 .beads-credential-key
 .beads/proxieddb/
+# Append-only audit log -- noisy for reviewers; Dolt is the real source of truth
+.beads/interactions.jsonl
 
 # Rust build artifacts
 rust-player/target/
