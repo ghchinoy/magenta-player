@@ -1,4 +1,4 @@
-// swift-tools-version: 5.7
+// swift-tools-version: 6.0
 import PackageDescription
 import Foundation
 
@@ -11,8 +11,7 @@ import Foundation
 //  2. ../mrt2-build relative to this Package.swift.
 // ---------------------------------------------------------------------------
 
-let packageDir         = URL(fileURLWithPath: #file).deletingLastPathComponent()
-let bridgeHeaderPath   = packageDir.appendingPathComponent("bridge/include/magentart_bridge.h").path
+let packageDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
 
 let mrt2BuildDir: String = {
     if let env = ProcessInfo.processInfo.environment["MRT2_BUILD_DIR"], !env.isEmpty {
@@ -26,14 +25,12 @@ let mrt2LibDir     = mrt2BuildDir
 
 let package = Package(
     name: "MagentaSwiftPlayer",
-    // The C++ engine was compiled for macOS 14.0; match the deployment target.
-    // .v14 requires PackageDescription 5.9; use the string initialiser for 5.7 compat.
-    platforms: [.macOS("14.0")],
+    // The C++ engine is compiled for macOS 14.0; match the deployment target.
+    platforms: [.macOS(.v14)],
     products: [
         .executable(name: "magenta-player", targets: ["magenta-player"])
     ],
     targets: [
-
         // ------------------------------------------------------------------ //
         // MagentaBridge: Objective-C++ wrapper exposing the C++ engine       //
         // to Swift via a flat C API (magentart_bridge.h).                    //
@@ -44,16 +41,16 @@ let package = Package(
             sources: ["magentart_bridge.mm"],
             publicHeadersPath: "include",
             cxxSettings: [
-                .unsafeFlags(["-I\(mrt2IncludeDir)"]),
+                .unsafeFlags(["-I\(mrt2IncludeDir)"])
             ],
             linkerSettings: [
                 // libmagentart_all.a bundles magentart_core + all transitive
-                // deps (TFLite, MLX, SentencePiece, abseil, ruy, …) merged
-                // by `libtool -static` into one fat archive.
+                // deps (TFLite + XNNPACK, MLX, SentencePiece, abseil, ruy, …)
+                // merged by `libtool -static` into one fat archive.
                 .linkedLibrary("magentart_all"),
                 .unsafeFlags(["-L\(mrt2LibDir)"]),
 
-                // Frameworks required by the engine (mirrors cmake link.txt)
+                // Frameworks required by the engine
                 .linkedFramework("Foundation"),
                 .linkedFramework("Metal"),
                 .linkedFramework("MetalPerformanceShaders"),
@@ -63,21 +60,19 @@ let package = Package(
                 .linkedFramework("AVFoundation"),
                 .linkedFramework("CoreAudio"),
                 .linkedFramework("CoreMIDI"),
-                .linkedFramework("AppKit"),
+                .linkedFramework("AppKit")
             ]
         ),
 
         // ------------------------------------------------------------------ //
-        // magenta-player: the SwiftUI application.                           //
+        // magenta-player: the SwiftUI application (Swift 6 language mode).   //
         // ------------------------------------------------------------------ //
         .executableTarget(
             name: "magenta-player",
             dependencies: ["MagentaBridge"],
             path: "src",
             swiftSettings: [
-                .unsafeFlags([
-                    "-import-objc-header", bridgeHeaderPath,
-                ]),
+                .swiftLanguageMode(.v6)
             ]
         ),
 
@@ -87,7 +82,10 @@ let package = Package(
         .testTarget(
             name: "MagentaPlayerTests",
             dependencies: ["magenta-player"],
-            path: "Tests"
+            path: "Tests",
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
         )
     ],
     cxxLanguageStandard: .cxx17

@@ -157,8 +157,8 @@ pub fn build_output_stream(
 
     let config_format = supported_configs_range
         .filter(|c| c.channels() == 2 && c.sample_format() == cpal::SampleFormat::F32)
-        .find(|c| c.min_sample_rate().0 <= 48000 && c.max_sample_rate().0 >= 48000)
-        .map(|c| c.with_sample_rate(cpal::SampleRate(48000)))
+        .find(|c| c.min_sample_rate() <= 48000 && c.max_sample_rate() >= 48000)
+        .map(|c| c.with_sample_rate(48000))
         .unwrap_or_else(|| {
             let default_config = device
                 .default_output_config()
@@ -170,7 +170,7 @@ pub fn build_output_stream(
                 default_config.sample_format()
             );
             println!("\n[WARNING] 48kHz stereo f32 output not directly supported by this audio device (e.g. Sonos/Bluetooth/AirPlay).");
-            println!("          Falling back to default format ({} channels, {} Hz).", default_config.channels(), default_config.sample_rate().0);
+            println!("          Falling back to default format ({} channels, {} Hz).", default_config.channels(), default_config.sample_rate());
             println!("          The MRT2 engine runs internally at exactly 48000 Hz; a real-time");
             println!("          resampler will convert to the device rate to preserve pitch/speed.");
             println!("          -> TIP: For pristine sound, use built-in MBP speakers and set them to 48,000 Hz in Audio MIDI Setup!\n");
@@ -181,7 +181,7 @@ pub fn build_output_stream(
     let audio_format_line = format!(
         "{} channels, {} Hz",
         channels,
-        config_format.sample_rate().0
+        config_format.sample_rate()
     );
     println!("Audio Format:  {}", audio_format_line);
 
@@ -190,7 +190,7 @@ pub fn build_output_stream(
     // different rate (e.g. 44100 Hz on Sonos Roam or 96000 Hz on a studio interface),
     // we perform real-time lock-free linear resampling with preallocated scratch
     // buffers (zero heap allocations inside the RT callback).
-    let device_sample_rate = config_format.sample_rate().0 as f64;
+    let device_sample_rate = config_format.sample_rate() as f64;
     let is_resampling = (device_sample_rate - 48000.0).abs() > 5.0; // allow small tolerance
 
     let mut resampler = LinearResampler::new(device_sample_rate);
@@ -206,7 +206,7 @@ pub fn build_output_stream(
     let runner_clone = Arc::clone(runner);
     let stream = device
         .build_output_stream(
-            &config_format.into(),
+            config_format.into(),
             move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
                 if channels == 0 {
                     return;
@@ -274,7 +274,7 @@ pub fn record_to_wav(
 
     let filename = format!(
         "recording-{}.wav",
-        chrono::Local::now().format("%Y%m%d-%H%M%S")
+        jiff::Zoned::now().strftime("%Y%m%d-%H%M%S")
     );
     let out_path = std::path::Path::new(output_dir).join(&filename);
 

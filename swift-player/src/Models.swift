@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import CoreMIDI
+import MagentaBridge
 
 struct EngineMetrics {
     let transformerMs: Float

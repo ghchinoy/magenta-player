@@ -8,6 +8,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Added a native macOS Dock menu (`AppDelegate.applicationDockMenu`) in `swift-player` for Play/Pause/Resume, Stop, and Mute/Unmute control.
+- Added an inline model-loading spinner (`isLoadingModel`) and `"Loading assets & compiling MLX graph…"` status indicator in `swift-player`.
+
+### Changed
+
+- Upgraded `swift-player` to **Swift 6 language mode** (`swift-tools-version: 6.0`, `.macOS(.v14)`), migrated `PlayerManager`, `TelemetryStore`, and `ModelDownloader` from `ObservableObject` to `@Observable`, replaced `WindowGroup` + Combine `NotificationCenter` bridging with a single-instance macOS `Window` scene and dynamically validated Menu Bar commands, switched to native `import MagentaBridge` (removing `-import-objc-header` unsafe flags), and split `PlayerView.swift` into modular view files (`TransportControlsView`, `GuidanceControlsView`, `WaveformView`, `SheetsView`).
+- Upgraded `rust-player` dependencies across all major versions (`cpal 0.15 → 0.18` with pure-Rust `objc2-core-audio` removing `bindgen`/`libclang`, `ratatui 0.29 → 0.30`, `crossterm 0.28 → 0.29`, `ringbuf 0.5 → 0.6`, `toml 0.8 → 1.2`, `dirs 5 → 7`, `indicatif 0.17 → 0.18`, `env_logger 0.10 → 0.11`), and replaced unmaintained `chrono` with `jiff 0.2`.
+
+### Fixed
+
+- Tightened `swift-player` `resolveResourcesDir` to validate that required MRT2 assets (`musiccoca/music_encoder.tflite`, `spectrostream/decoder.safetensors`) exist before accepting a candidate directory.
+- Skipped redundant C++ `build-mrt2` rebuilds in Makefiles (`ensure-mrt2`) when `libmagentart_all.a` and headers are already present.
+
+### Security
+
+- Eliminated all remaining `cargo-audit` warnings (**0 vulnerabilities, 0 warnings** across 288 crates) by upgrading `ratatui` (`lru 0.12.5 → 0.18.5`), `env_logger` (dropping `humantime`), `indicatif` (dropping `number_prefix`), `cpal` (dropping `paste`), and replacing `chrono` with `jiff`.
+
 ## [0.2.0] - 2026-12-15
 
 _Upgrading from 0.1.0: this release upgrades the shared C++ core to `magenta-realtime v3.0.0` (MLX `0.32.1`) and defaults to `~/Documents/Magenta/magenta-rt-v3/`; re-download `.mlxfn` model weights via `make mrt-download MODEL=mrt2_small` or **File → Download Model…** (`⇧⌘D`) while existing `magenta-rt-v2/resources/` continue to work as a fallback._

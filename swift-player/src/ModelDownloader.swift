@@ -1,72 +1,51 @@
 import Foundation
+import Observation
 
 // ModelDownloader.swift
 // ====================
 // Downloads MRT2 model weights and shared codec resources directly from
 // HuggingFace, without any Python or `mrt` CLI dependency.
-//
-// Uses the public HF REST API:
-//   List:     GET https://huggingface.co/api/models/{repo}/tree/main/{path}
-//   Download: GET https://huggingface.co/{repo}/resolve/main/{path}
-//             (302 redirects to the CDN — URLSession follows automatically)
-//
-// Repo layout (google/magenta-realtime-2):
-//   models/mrt2_small/{mrt2_small.mlxfn, mrt2_small_state.safetensors}
-//   models/mrt2_base/{mrt2_base.mlxfn, mrt2_base_state.safetensors}
-//   resources/musiccoca/*.tflite + spm.model      (~957 MB, shared, one-time)
-//   resources/spectrostream/*.safetensors + .mlxfn (~418 MB, shared, one-time)
-//
-// Without the resources, init_assets() fails and the engine falls back to a
-// hardcoded default prompt embedding — silent failure. See
-// docs/realtime-audio.md "init_assets() Is Required Before Prompts Work".
-// This downloader always includes resources on first download so users never
-// hit that trap.
 
 /// One remote file entry from the HF tree API.
-struct HFFile: Decodable {
+struct HFFile: Decodable, Sendable {
     let path: String
     let size: Int64
 }
 
+@Observable
 @MainActor
-final class ModelDownloader: NSObject, ObservableObject {
-    @Published var isDownloading = false
-    @Published var currentFileName = ""
-    @Published var overallProgress: Double = 0     // 0...1 across all queued files
-    @Published var statusMessage = ""
-    @Published var errorMessage: String?
-    @Published private(set) var hasResources = false
-    @Published private(set) var downloadedModels: Set<String> = []
+final class ModelDownloader: NSObject {
+    var isDownloading = false
+    var currentFileName = ""
+    var overallProgress: Double = 0     // 0...1 across all queued files
+    var statusMessage = ""
+    var errorMessage: String?
+    private(set) var hasResources = false
+    private(set) var downloadedModels: Set<String> = []
 
     /// Called once, with the local path to the downloaded .mlxfn file.
-    var onComplete: ((String) -> Void)?
+    @ObservationIgnored var onComplete: ((String) -> Void)?
 
-    private let repo = "google/magenta-realtime-2"
+    @ObservationIgnored private let repo = "google/magenta-realtime-2"
     /// Pin to the MLX 0.32.1 export tag (matches magenta-realtime v3.0.0).
-    private let revision = "mrt2-2.1.0"
-    private var queue: [HFFile] = []
-    private var completedBytes: Int64 = 0
-    private var totalBytes: Int64 = 0
-    private var currentModel = ""
+    @ObservationIgnored private let revision = "mrt2-2.1.0"
+    @ObservationIgnored private var queue: [HFFile] = []
+    @ObservationIgnored private var completedBytes: Int64 = 0
+    @ObservationIgnored private var totalBytes: Int64 = 0
+    @ObservationIgnored private var currentModel = ""
 
-    private lazy var session: URLSession = URLSession(
+    @ObservationIgnored private lazy var session: URLSession = URLSession(
         configuration: .default, delegate: self, delegateQueue: nil
     )
 
-    /// Guards `pendingDestination`/`pendingFileSize`, which are written on the
-    /// main actor (before starting each download task) and read from the
-    /// URLSession delegate queue (a background thread) in
-    /// `didFinishDownloadingTo`. That callback must move the temp file
-    /// *synchronously* before returning — the OS deletes the temp file the
-    /// instant the delegate method returns — so this cannot be an actor hop.
-    private let stateLock = NSLock()
-    // `nonisolated(unsafe)`: these are read from the URLSession delegate
-    // queue (a background thread) inside `didFinishDownloadingTo`, which
-    // must run synchronously — see the comment above `stateLock`. Safety is
-    // provided by `stateLock`, not by actor isolation.
-    private nonisolated(unsafe) var pendingDestination: URL?
-    private nonisolated(unsafe) var pendingFileSize: Int64 = 0
-    private nonisolated(unsafe) var lastProgressUpdateTime: CFAbsoluteTime = 0
+    /// Guards `pendingDestination`/`pendingFileSize`/`lastProgressUpdateTime`,
+    /// which are written on the main actor and read from the URLSession
+    /// delegate queue in `didFinishDownloadingTo` (which must move the temp
+    /// file synchronously before returning).
+    @ObservationIgnored private let stateLock = NSLock()
+    @ObservationIgnored private nonisolated(unsafe) var pendingDestination: URL?
+    @ObservationIgnored private nonisolated(unsafe) var pendingFileSize: Int64 = 0
+    @ObservationIgnored private nonisolated(unsafe) var lastProgressUpdateTime: CFAbsoluteTime = 0
 
     nonisolated static var magentaHome: URL {
         if let env = ProcessInfo.processInfo.environment["MAGENTA_HOME"], !env.isEmpty {
@@ -184,7 +163,6 @@ final class ModelDownloader: NSObject, ObservableObject {
         session.invalidateAndCancel()
         isDownloading = false
         statusMessage = "Cancelled"
-        // lazy `session` was invalidated — recreate on next use
         session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
     }
 
@@ -218,11 +196,6 @@ final class ModelDownloader: NSObject, ObservableObject {
 
 extension ModelDownloader: URLSessionDownloadDelegate {
 
-    // Fires frequently on a background delegate queue. `completedBytes` and
-    // `totalBytes` are only ever mutated on the main actor and read here for
-    // a progress percentage — a stale read just shows slightly-behind
-    // progress for one frame, which is harmless (same tradeoff as
-    // LevelTracker's RMS values; see docs/realtime-audio.md).
     nonisolated func urlSession(
         _ session: URLSession,
         downloadTask: URLSessionDownloadTask,
@@ -246,9 +219,6 @@ extension ModelDownloader: URLSessionDownloadDelegate {
         }
     }
 
-    // Fires once per file, on the delegate queue. The OS deletes the temp
-    // file the instant this method returns, so the move must happen here
-    // synchronously — it cannot be deferred to a MainActor Task.
     nonisolated func urlSession(
         _ session: URLSession,
         downloadTask: URLSessionDownloadTask,
