@@ -96,7 +96,7 @@ pub enum ConfigAction {
     /// Modify a specific configuration value (e.g. config set prompt "jazz")
     Set {
         /// Configuration key to modify (model, resources, prompt, temperature, topk, midi_gate,
-        /// cfg_text, cfg_notes, cfg_drums, drumless, volume_db)
+        /// cfg_text, cfg_notes, cfg_drums, drumless, volume_db, output_dir)
         key: String,
 
         /// New value for the configuration key (negative numbers OK, e.g. -6.0)
@@ -116,6 +116,8 @@ pub fn handle_config(mut config: AppConfig, action: ConfigAction) {
             println!("Config File Path: {}\n", path.display());
             if let Ok(content) = std::fs::read_to_string(&path) {
                 println!("{}", content);
+            } else if let Ok(serialized) = toml::to_string_pretty(&config) {
+                println!("# (default settings; file not yet saved)\n{}", serialized);
             }
         }
         ConfigAction::Set { key, value } => {
@@ -144,7 +146,10 @@ pub fn handle_config(mut config: AppConfig, action: ConfigAction) {
                     std::process::exit(1);
                 }
             }
-            save_config(&config);
+            if let Err(err) = save_config(&config) {
+                eprintln!("❌ Error: Failed to save config: {}", err);
+                std::process::exit(1);
+            }
             println!("✓ Successfully set '{}' to '{}' in config!", key, value);
         }
     }
@@ -156,4 +161,53 @@ fn parse_or_exit<T: std::str::FromStr>(value: &str, what: &str) -> T {
         eprintln!("❌ Error: Failed to parse {} value: '{}'", what, value);
         std::process::exit(1);
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cli_parses_play_with_negative_volume_db() {
+        let parsed = Cli::try_parse_from([
+            "magenta-rust-player",
+            "play",
+            "--prompt",
+            "warm jazz",
+            "--volume-db",
+            "-6.5",
+        ])
+        .expect("should parse play args");
+
+        match parsed.command {
+            Some(Commands::Play(args)) => {
+                assert_eq!(args.prompt.as_deref(), Some("warm jazz"));
+                assert_eq!(args.volume_db, Some(-6.5));
+            }
+            _ => panic!("expected Play subcommand"),
+        }
+    }
+
+    #[test]
+    fn cli_parses_config_set_negative_value() {
+        let parsed = Cli::try_parse_from([
+            "magenta-rust-player",
+            "config",
+            "set",
+            "volume_db",
+            "-3.0",
+        ])
+        .expect("should parse config set");
+
+        match parsed.command {
+            Some(Commands::Config(cfg)) => match cfg.action {
+                ConfigAction::Set { key, value } => {
+                    assert_eq!(key, "volume_db");
+                    assert_eq!(value, "-3.0");
+                }
+                _ => panic!("expected ConfigAction::Set"),
+            },
+            _ => panic!("expected Config subcommand"),
+        }
+    }
 }

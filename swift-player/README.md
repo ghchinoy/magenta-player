@@ -29,8 +29,8 @@ A native Swift-based UI player for [Magenta RealTime 2](https://magenta.withgoog
 ### 1. Prerequisites
 
 - **Apple Silicon Mac**: Generating audio faster than playback requires Apple Silicon (M1 or later).
-- **macOS 12.0** or newer.
-- **Xcode** 14.0 or newer (with Command Line Tools installed).
+- **macOS 14.0** (Sonoma) or newer.
+- **Xcode** 15.0 or newer (with Command Line Tools installed).
 - **uv**: An ultra-fast Python package installer. Install it with:
   ```bash
   curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -49,7 +49,7 @@ xcodebuild -downloadComponent MetalToolchain
 # 1. Clone magenta-realtime into mrt2-build/ and install Python/MLX deps
 make setup
 
-# 2. Build the shared C++ engine (libmagentart-core.a) into mrt2-build/
+# 2. Build the shared C++ engine (libmagentart_core.a + libmagentart_all.a) into mrt2-build/
 make build-mrt2
 
 # 3. Build the native Swift player app (release binary)
@@ -74,23 +74,19 @@ only needs to be done once.
 **Step B — model weights:**
 ```bash
 make mrt-download MODEL=mrt2_small    # 230M — real-time on any Apple Silicon
-make mrt-download MODEL=mrt2_base     # 2.4B — requires M1 Pro/Max or better
+make mrt-download MODEL=mrt2_base     # 2.4B — real-time on M2 Max / M3 Pro / M4 Pro+
 ```
-Downloads the exported `.mlxfn` model to `~/Documents/Magenta/magenta-rt-v2/`.
-Point the **Load Model…** file picker (`Cmd+O`) at the `.mlxfn` file.
+Downloads the exported `.mlxfn` model to `~/Documents/Magenta/magenta-rt-v2/models/<model>/<model>.mlxfn`.
+Point the **Load Model…** file picker (`Cmd+O`) at the `.mlxfn` file (or its parent model folder).
 
 **Available models:**
 
 | Model | Parameters | Real-time on |
 | :--- | :--- | :--- |
 | `mrt2_small` | 230M | Any Apple Silicon (M1 Air and up) |
-| `mrt2_base` | 2.4B | M1 Pro / Max and above |
+| `mrt2_base` | 2.4B | M2 Max / M3 Pro / M4 Pro / M5 Max (see Hardware Support Matrix below) |
 
-> **Tip:** `mrt2_small` is the right starting point. `mrt2_base` produces
-> higher-fidelity output but requires a Pro or Max chip to run at 25 Hz.
-
-A future release will add an in-app **Download Model** sheet that removes
-the need for this terminal step (tracked as `magenta-player-rdt`).
+> **Tip:** You can also skip terminal downloads and use the built-in **File → Download Model…** (`⇧⌘D`) sheet to fetch shared resources and model weights directly from HuggingFace.
 
 ### 5. Run the App
 
@@ -100,17 +96,15 @@ After a successful build, launch the player with:
 make run-swift
 ```
 
-This uses `swift run` under the hood — it performs an incremental rebuild if any Swift source files have changed, then launches the app. The window appears immediately on your current desktop space.
+This runs an incremental `swift build`, assembles `.build/MagentaPlayer.app`, and opens it via `open` so macOS routes keyboard focus and Dock presence properly. To install into `/Applications/MagentaPlayer.app`, run `make install`.
 
 If you prefer to run the release binary directly (e.g. in a CI context after `make build-swift`):
 
-```
+```bash
 .build/release/magenta-player
-# also copied to:
-.build/MRT2
 ```
 
-> **Tip:** Use `Cmd+O` (or **File > Load Model…** in the menu bar) to open the model picker once the app is running. `Space` toggles Play/Stop.
+> **Tip:** Use `Cmd+O` (**File → Load Model…**) to open the model picker, `Shift+Cmd+D` (**File → Download Model…**) to download models, `Cmd+P` (or `Space` when the prompt field is unfocused) to toggle Play/Pause/Resume, `Cmd+.` to Stop, and `Shift+Cmd+M` to Mute.
 
 ---
 
@@ -120,8 +114,10 @@ If you prefer to run the release binary directly (e.g. in a CI context after `ma
 | :--- | :--- |
 | `make setup` | Delegates to `../mrt2-build`: clones `magenta-realtime` into `mrt2-build/` and installs Python/MLX dependencies (including the `mrt` CLI). |
 | `make build-mrt2` | Delegates to `../mrt2-build`: compiles `libmagentart_core.a`, merges all transitive deps into `libmagentart_all.a`, and copies public headers to `mrt2-build/include/`. |
-| `make build-swift` | Compiles Swift Package Manager targets into a release binary at `.build/release/magenta-player`. Depends on `build-mrt2`. |
-| `make run-swift` | Incremental Swift build + immediate launch. Does not re-run the C++ build. Equivalent to `swift run magenta-player`. |
+| `make build-swift` | Compiles Swift Package Manager targets into a release binary and assembles `.build/MagentaPlayer.app`. Depends on `build-mrt2`. |
+| `make run-swift` | Incremental Swift build + assembles `.build/MagentaPlayer.app` and launches via `open`. Depends on `build-mrt2`. |
+| `make install` | Builds the release `.app` bundle and copies it to `/Applications/MagentaPlayer.app`. |
+| `make test` | Runs the Swift unit test suite (`swift test`). |
 | `make all` | `build-mrt2` → `build-swift`. |
 | `make clean` | Removes `.build/` (Swift artifacts only). The shared engine is cleaned via `make clean-mrt2` from the repo root. |
 | `make clean-legacy` | One-time cleanup: removes the old `swift-player/magenta-realtime/` clone left over from before the `mrt2-build` migration. Safe to run multiple times. |
@@ -134,27 +130,33 @@ The `swift-player` sits on top of two layers:
 
 ```
 magenta-player/
-├── mrt2-build/               ← shared C++ engine (libmagentart-core.a + headers)
+├── mrt2-build/               ← shared C++ engine (libmagentart_all.a + headers)
 └── swift-player/
-    ├── Package.swift         ← Swift package (will link mrt2-build when bridge is wired)
+    ├── Package.swift         ← Swift package linking MagentaBridge + libmagentart_all.a
+    ├── bridge/
+    │   ├── include/magentart_bridge.h
+    │   └── magentart_bridge.mm      ← Objective-C++ C bridge over RealtimeRunner
+    ├── Tests/
+    │   └── MagentaPlayerTests.swift ← XCTest unit suite
     └── src/
         ├── MagentaPlayerApp.swift   ← @main entry point, menu bar commands
         ├── Models.swift             ← PlayerState, EngineMetrics, ParameterValues
-        ├── Managers.swift           ← AudioEngineManager, PlayerManager, MIDIManager
+        ├── Managers.swift           ← AudioEngineManager, PlayerManager, TelemetryStore, WaveformBuffer
+        ├── ModelDownloader.swift    ← Direct HuggingFace downloader
         └── Views/
-            ├── PlayerView.swift     ← main SwiftUI layout
+            ├── PlayerView.swift     ← main SwiftUI layout, sheets, waveform
             └── ViewExtensions.swift ← errorAlert modifier
 ```
 
 The Swift source follows a clean MVVM layering:
 
-- **View Layer (`src/Views/`)**: Declarative SwiftUI controls — Play/Stop, Load Model, level meters, performance metrics, error alerts.
+- **View Layer (`src/Views/`)**: Declarative SwiftUI controls — Play/Pause/Resume, Stop, Reset, Load/Download sheets, waveform Canvas, isolated audio level & performance views, error alerts.
 - **Model Layer (`src/Models.swift`)**: Struct-based value types for `PlayerState`, `EngineMetrics`, `ParameterValues`, and `MIDIEvent`.
-- **Manager Layer (`src/Managers.swift`)**:
-  - `AudioEngineManager`: lock-free `AVAudioSourceNode` at 48 kHz stereo.
-  - `PlayerManager` (`@MainActor`): reactive state owner; will coordinate with the C++ bridge once wired.
-  - `MIDIManager`: CoreMIDI virtual + physical input port.
-- **Entry Point (`src/MagentaPlayerApp.swift`)**: `@main` scene with `.commands` block providing `Cmd+O` (Load Model) and `Space` (Play/Stop) menu bar shortcuts.
+- **Manager Layer (`src/Managers.swift`, `src/ModelDownloader.swift`)**:
+  - `AudioEngineManager`: lock-free `AVAudioSourceNode` at 48 kHz stereo initialized off the main actor.
+  - `PlayerManager` (`@MainActor`): reactive state owner coordinating with `MagentaBridge` (`EngineHandle`), `TelemetryStore`, and atomic `LevelTracker` / `WaveformBuffer`.
+  - `ModelDownloader`: direct HuggingFace REST/CDN downloader for shared resources and model weights.
+- **Entry Point (`src/MagentaPlayerApp.swift`)**: `@main` scene with `.commands` block providing `⌘O` (Load Model), `⇧⌘D` (Download Model), `⌘P` (Play/Pause/Resume), `⌘.` (Stop), `⇧⌘M` (Mute), and `⌘R` (Reset Context).
 
 ---
 

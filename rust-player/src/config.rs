@@ -58,42 +58,63 @@ impl Default for AppConfig {
 pub fn get_config_path() -> PathBuf {
     let mut path = dirs::config_dir().expect("❌ Error: Failed to find config directory");
     path.push("magenta-rust-player");
-    std::fs::create_dir_all(&path).ok();
     path.push("config.toml");
     path
 }
 
 pub fn load_config() -> AppConfig {
     let path = get_config_path();
-    if path.exists() {
-        if let Ok(content) = std::fs::read_to_string(&path) {
-            if let Ok(config) = toml::from_str::<AppConfig>(&content) {
-                // Self-heal: if this file predates a field we've since added,
-                // #[serde(default)] silently filled it in above -- persist that
-                // now so `config list`/the file on disk always reflects the
-                // full, effective configuration rather than only what the user
-                // has explicitly touched via `config set`.
-                save_config(&config);
-                return config;
+    load_config_from_path(&path)
+}
+
+pub(crate) fn load_config_from_path(path: &std::path::Path) -> AppConfig {
+    if !path.exists() {
+        return AppConfig::default();
+    }
+    match std::fs::read_to_string(path) {
+        Ok(content) => match toml::from_str::<AppConfig>(&content) {
+            Ok(config) => config,
+            Err(err) => {
+                eprintln!(
+                    "[WARNING] Failed to parse {} ({}); using defaults in memory without overwriting your file.",
+                    path.display(),
+                    err
+                );
+                AppConfig::default()
             }
+        },
+        Err(err) => {
+            eprintln!(
+                "[WARNING] Failed to read {} ({}); using defaults in memory.",
+                path.display(),
+                err
+            );
+            AppConfig::default()
         }
     }
-    // Create and write default config if it doesn't exist
-    let default_config = AppConfig::default();
-    save_config(&default_config);
-    default_config
 }
 
-pub fn save_config(config: &AppConfig) {
+pub fn save_config(config: &AppConfig) -> std::io::Result<()> {
     let path = get_config_path();
-    if let Ok(content) = toml::to_string_pretty(config) {
-        std::fs::write(&path, content).ok();
-    }
+    save_config_to_path(config, &path)
 }
 
-/// Expands a leading `~/` in a path string to the user's home directory.
+pub(crate) fn save_config_to_path(config: &AppConfig, path: &std::path::Path) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let content = toml::to_string_pretty(config)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    std::fs::write(path, content)
+}
+
+/// Expands a leading `~` or `~/` in a path string to the user's home directory.
 pub fn expand_tilde(path: &str) -> String {
-    if let Some(stripped) = path.strip_prefix("~/") {
+    if path == "~" {
+        if let Some(home) = dirs::home_dir() {
+            return home.display().to_string();
+        }
+    } else if let Some(stripped) = path.strip_prefix("~/") {
         if let Some(home) = dirs::home_dir() {
             return format!("{}/{}", home.display(), stripped);
         }
@@ -117,5 +138,59 @@ pub fn find_resources_near_model(model_path: &str) -> Option<String> {
         if !dir.pop() {
             return None;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expand_tilde_handles_bare_and_subpath() {
+        let home = dirs::home_dir().expect("home dir available").display().to_string();
+        assert_eq!(expand_tilde("~"), home);
+        assert_eq!(expand_tilde("~/models/mrt2"), format!("{}/models/mrt2", home));
+        assert_eq!(expand_tilde("/tmp/absolute"), "/tmp/absolute");
+    }
+
+    #[test]
+    fn load_config_does_not_clobber_invalid_toml() {
+        let tmp = std::env::temp_dir().join(format!(
+            "magenta-rust-config-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let cfg_path = tmp.join("config.toml");
+        let broken = "prompt = [not valid toml\n";
+        std::fs::write(&cfg_path, broken).unwrap();
+
+        let loaded = load_config_from_path(&cfg_path);
+        assert_eq!(loaded.temperature, AppConfig::default().temperature);
+        assert_eq!(std::fs::read_to_string(&cfg_path).unwrap(), broken);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn save_and_reload_round_trips_config() {
+        let tmp = std::env::temp_dir().join(format!(
+            "magenta-rust-config-rt-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let cfg_path = tmp.join("nested/config.toml");
+        let cfg = AppConfig {
+            prompt: "warm Rhodes piano".to_string(),
+            volume_db: -4.5,
+            ..Default::default()
+        };
+        save_config_to_path(&cfg, &cfg_path).unwrap();
+
+        let reloaded = load_config_from_path(&cfg_path);
+        assert_eq!(reloaded.prompt, "warm Rhodes piano");
+        assert!((reloaded.volume_db - (-4.5)).abs() < 1e-6);
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

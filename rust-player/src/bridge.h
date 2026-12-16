@@ -2,6 +2,9 @@
 // This is used by 'cxx' to generate compile-time bidirectional bindings between Rust and the C++ magentart core.
 
 #pragma once
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -54,7 +57,9 @@ public:
 
     void set_top_k(uint32_t k) const {
         auto* r = const_cast<magentart::core::RealtimeRunner*>(runner_.get());
-        r->set_top_k(k);
+        const uint32_t clamped = std::min<uint32_t>(
+            k, static_cast<uint32_t>(std::numeric_limits<int>::max()));
+        r->set_top_k(static_cast<int>(clamped));
     }
 
     void set_midi_gate(bool enabled) const {
@@ -114,6 +119,9 @@ public:
     }
 
     bool read_audio_stereo(rust::Slice<float> dest_l, rust::Slice<float> dest_r) const {
+        if (dest_l.size() != dest_r.size()) {
+            return false;
+        }
         // Const_cast is safe here because read_audio_stereo has atomic operations on lock-free ring buffers
         auto* r = const_cast<magentart::core::RealtimeRunner*>(runner_.get());
         return r->read_audio_stereo(dest_l.data(), dest_r.data(), dest_l.size(), false);
@@ -121,8 +129,9 @@ public:
 
     rust::String read_metrics() const {
         auto m = runner_->get_metrics();
+        const double trans_ms = std::isfinite(m.transformer_ms) ? m.transformer_ms : 0.0;
         // Return structured metrics as JSON to easily parse on the Rust side
-        std::string s = "{\"transformer_ms\":" + std::to_string(m.transformer_ms) + 
+        std::string s = "{\"transformer_ms\":" + std::to_string(trans_ms) + 
                        ",\"dropped_frames\":" + std::to_string(m.dropped_frames) + "}";
         return rust::String(s);
     }
@@ -146,6 +155,9 @@ public:
     }
 
     bool get_recorded_audio(size_t start_idx, rust::Slice<float> dest_l, rust::Slice<float> dest_r) const {
+        if (dest_l.size() != dest_r.size()) {
+            return false;
+        }
         return runner_->get_recorded_audio(dest_l.data(), dest_r.data(), start_idx, dest_l.size());
     }
 

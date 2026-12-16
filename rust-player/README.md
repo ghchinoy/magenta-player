@@ -32,14 +32,14 @@ output_dir = "~/Documents/Magenta/magenta-rt-v2/recordings"  # Default folder fo
 
 > Config files are forward-compatible: if a future version adds a new field, an older
 > `config.toml` missing that key loads fine (the new field is filled in from its default)
-> rather than being reset. The file is normalized/rewritten on next load so `config list`
-> always reflects the complete, effective settings.
+> without overwriting or clobbering your file on disk. If `config.toml` contains a syntax
+> error, a warning is printed and in-memory defaults are used while preserving your file.
 
 > **⚠️ `resources` is required for `--prompt` to have any effect.** It points at the
 > MusicCoCa tokenizer/text-encoder/quantizer assets (`init_assets()`), loaded separately
 > from the model weights. If this path is wrong, the player will print a warning on
 > startup and silently fall back to the model's default style prompt (a piano loop) no
-> matter what `--prompt` you pass. See `docs/realtime-audio.md` for details.
+> matter what `--prompt` you pass. See [`../docs/realtime-audio.md`](../docs/realtime-audio.md) for details.
 >
 > **Auto-fallback:** if the configured `resources` path doesn't exist on disk, the player
 > automatically walks up from your `--model`/`config.model` file's directory looking for a
@@ -84,9 +84,7 @@ Launches real-time audio streaming.
   --output-dir ~/Desktop/mrt2-clips
 ```
 
-> **Note:** Negative numeric values (e.g. a negative `--volume-db`) must use the `=` form —
-> `--volume-db=-6.0` — not `--volume-db -6.0`, otherwise clap mistakes `-6.0` for a flag.
-> The same applies to `config set volume_db -6.0`, which works fine since it's a positional arg.
+> **Note:** Both `--volume-db -6.0` and `--volume-db=-6.0` are supported (`allow_hyphen_values = true`), as is `config set volume_db -6.0`.
 
 #### Recording (`--record`)
 
@@ -103,8 +101,8 @@ it's a one-shot "give me a WAV to listen to / share" utility, not a background-r
   after `start_recording()`, not necessarily instantaneously.
 - **Format**: 16-bit PCM WAV, stereo, 48 kHz — pulled directly from the engine's internal
   recording buffer at its native sample rate, **independent of whatever your live CPAL output
-  fell back to** (e.g. a 44.1 kHz Sonos/Bluetooth device). Recorded clips are always pristine
-  native-rate audio even if what you're *hearing* live has the 44.1 kHz warble described above.
+  fell back to** (e.g. a 44.1 kHz Sonos/Bluetooth device or a 96 kHz studio interface). Recorded
+  clips are always pristine native-rate audio even when live output is resampled.
 
 #### `play` Flag Reference
 ```text
@@ -174,7 +172,7 @@ This model is highly responsive, lightweight, and runs comfortably on all Apple 
 ```
 *Note 1: The RVQ vocoder in the 230M model size has an inherent slightly warbly or "grainy" texture, which is a normal characteristic of the model's small footprint.*
 
-*Note 2: If you are using external speakers (like Sonos Roam or Bluetooth) that lock to 44.1 kHz instead of 48 kHz, the player will show a warning. It will fall back to 44.1 kHz, which causes a minor pitch-shift and conversion warble. For pristine sound, use built-in MBP speakers set to 48,000 Hz in macOS Audio MIDI Setup.*
+*Note 2: If you are using external speakers (like Sonos Roam or Bluetooth) that lock to 44.1 kHz (or studio interfaces at 96 kHz) instead of 48 kHz, the player automatically enables a preallocated, lock-free linear resampler to preserve pitch and playback speed. For pristine zero-resampling output, use built-in speakers set to 48,000 Hz in macOS Audio MIDI Setup.*
 
 ### 2. Test with the Larger Base Model (`mrt2_base`)
 For high-fidelity continuations with a full frequency spectrum and clean sound (removing the smaller model's vocoder warble), load the 2.4B base model:
@@ -223,9 +221,9 @@ make run
 
 ## 🧠 Technical Architecture
 
-The FFI boundary and CPAL real-time stream integration is declared natively inside `src/main.rs`.
+The FFI boundary lives in `src/ffi.rs` + `src/bridge.h`, the CPAL real-time audio stream and preallocated linear resampler live in `src/audio.rs`, configuration lives in `src/config.rs`, CLI parsing lives in `src/cli.rs`, and the interactive dashboard lives in `src/tui.rs`.
 
-The C++ bridge in `src/bridge.h` compiles directly alongside the Rust crate. It routes stereo samples from C++ ring buffers into the **CPAL audio thread** using a completely lock-free, zero-mutex pipeline, ensuring that intensive MLX GPU tensor calculations never block the real-time audio output.
+The C++ bridge in `src/bridge.h` compiles directly alongside the Rust crate. It routes stereo samples from C++ ring buffers into the **CPAL audio thread** using preallocated scratch buffers and a completely lock-free, zero-allocation real-time callback, ensuring that intensive MLX GPU tensor calculations never block the real-time audio output.
 
 ### Live TUI Dashboard
 

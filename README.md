@@ -1,88 +1,110 @@
-# Magenta Players & Applications Monorepo
+# Magenta Players Monorepo
 
-Welcome to the Magenta Players monorepo! This repository is designed to host multiple native and custom frontend players, control surfaces, and companion tools built on top of [Magenta RealTime 2 (MRT2)](https://magenta.withgoogle.com/mrt2), a state-of-the-art open-weights model for real-time local music generation.
+Native macOS (Apple Silicon) desktop and command-line players for [Magenta RealTime 2 (MRT2)](https://magenta.withgoogle.com/mrt2), built around a single shared C++/MLX static inference core (`magentart::core::RealtimeRunner`).
 
-<img width="959" height="849" alt="Image" src="https://github.com/user-attachments/assets/ce5d32cd-9056-4e72-96db-af1a4c332c6a" />
+<img width="959" height="849" alt="Magenta Swift Player native macOS interface showing style prompt, guidance sliders, stereo waveform, and real-time performance metrics" src="https://github.com/user-attachments/assets/ce5d32cd-9056-4e72-96db-af1a4c332c6a" />
 
-<img width="1113" height="649" alt="Image" src="https://github.com/user-attachments/assets/f1f011cc-dbb1-47d0-8e21-9009ba83fc22" />
+<img width="1113" height="649" alt="Magenta Rust Player interactive terminal dashboard showing transformer latency sparkline and live PCM oscilloscope" src="https://github.com/user-attachments/assets/f1f011cc-dbb1-47d0-8e21-9009ba83fc22" />
 
 ## Monorepo Layout
 
-Currently, this repository hosts:
+- **[`mrt2-build/`](mrt2-build/)**: Shared C++ build system and artifact directory. Compiles `libmagentart_core.a`, merges all transitive dependencies into `libmagentart_all.a`, and exports C++ headers so neither player recompiles the engine independently.
+- **[`swift-player/`](swift-player/)**: Native SwiftUI macOS application (`macOS 14.0+`) with an Objective-C++ C bridge (`MagentaBridge`), in-app HuggingFace model downloader, lock-free 48 kHz `AVAudioSourceNode`, live waveform, and latency telemetry.
+- **[`rust-player/`](rust-player/)**: Native Rust CLI & interactive `ratatui` TUI player (`cxx` FFI + `cpal` real-time audio with lock-free linear resampling, XDG `config.toml`, live parameter steering, oscilloscope, and `--record` WAV capture).
+- **[`docs/`](docs/)**: Architecture diagrams and deep-dives on [build-system.md](docs/build-system.md), [cpp-swift-ffi.md](docs/cpp-swift-ffi.md), [mrt2-integration.md](docs/mrt2-integration.md), [mrt2-prompt-and-drift.md](docs/mrt2-prompt-and-drift.md), and [realtime-audio.md](docs/realtime-audio.md).
 
-- **[`mrt2-build/`](mrt2-build/)**: The shared C++ build system and artifact directory. It builds the core high-performance Magenta C++ static library (`libmagentart_core.a`) and exports the necessary headers into a single place. This avoids recompiling the heavy C++ engine multiple times across different players.
-- **[`swift-player/`](swift-player/)**: A beautiful, fully native SwiftUI macOS application that integrates directly with the Magenta C++ inference engine (`magentart::core::RealtimeRunner`). It supports real-time parameter configuration, performance metrics visualizations, CoreMIDI routing, and on-device save/restore memory states.
-- **[`rust-player/`](rust-player/)**: A high-performance, developer-focused command-line interface, prompt daemon, and bidirectional safe FFI wrapper built using **Rust** and **cxx** on top of the C++ Core engine. It is designed for headless background generation, folder automation, and zero-cost concurrent scheduling.
+## Prerequisites
 
-*Future plans include hosting web dashboards, other native mobile players, and automation scripts under this single workspace.*
+- **Hardware**: Apple Silicon Mac (M1 or later)
+- **OS**: macOS 14.0 (Sonoma) or newer
+- **Xcode + Metal Toolchain**:
+  ```bash
+  xcode-select --install
+  xcodebuild -downloadComponent MetalToolchain
+  ```
+- **Build tools**: `git`, `cmake` (3.5+), [`uv`](https://docs.astral.sh/uv/) (`curl -LsSf https://astral.sh/uv/install.sh | sh`), and Rust `1.85+` (for `rust-player/`)
 
-## Getting Started
+## Quick Start
 
-The repository utilizes a root-level `Makefile` to orchestrate setup and builds across the shared core and subprojects.
-
-### 1. Build the Shared Core
-Before running either of the players, you must compile the C++ core and export headers into `mrt2-build/`:
 ```bash
-# Setup the Python environment and build the static core
+# 1. Clone the repository
+git clone https://github.com/ghchinoy/magenta-player.git
+cd magenta-player
+
+# 2. Set up Python/MLX env, clone magenta-realtime, and build libmagentart_all.a
+make setup
 make build-mrt2
-```
 
-### 2. Download Models and Shared Resources
-
-After `make setup` the `mrt` CLI is available in `mrt2-build/.venv`. Two downloads are required:
-
-**Step A — shared codec and text encoder (one-time, ~500 MB):**
-```bash
+# 3. Download shared codec/text-encoder resources (one-time, ~1.4 GB)
 make mrt-init
+
+# 4. Download a model (start with mrt2_small)
+make mrt-download MODEL=mrt2_small
 ```
-Downloads `musiccoca/` and `spectrostream/` to `~/Documents/Magenta/magenta-rt-v2/resources/`. Required for audio generation. Only needed once regardless of model size.
 
-**Step B — model weights:**
-```bash
-make mrt-download MODEL=mrt2_small   # 230M — any Apple Silicon
-make mrt-download MODEL=mrt2_base    # 2.4B — M1 Pro/Max or better
-```
-Downloads the exported `.mlxfn` file to `~/Documents/Magenta/magenta-rt-v2/`. Point the player's **Load Model** picker at the `.mlxfn` file.
+Shared resources download to `~/Documents/Magenta/magenta-rt-v2/resources/`, and models download to `~/Documents/Magenta/magenta-rt-v2/models/<model>/<model>.mlxfn`. (In the Swift app, you can also skip steps 3–4 and use **File → Download Model…** `⇧⌘D`.)
 
-**Available models:**
+### Available Models
 
-| Model | Parameters | Minimum hardware for real-time |
+| Model | Parameters | Minimum Hardware for Real-Time (25 Hz) |
 | :--- | :--- | :--- |
-| `mrt2_small` | 230M | Any Apple Silicon (M1 Air and up) |
-| `mrt2_base` | 2.4B | M1 Pro / Max and above |
+| `mrt2_small` | 230 M | Any Apple Silicon (M1 Air and up) |
+| `mrt2_base` | 2.4 B | M2 Max / M3 Pro / M4 Pro / M5 Max (M1 Pro / M2 Pro / M1 Max are offline-only) |
 
-These are the only two sizes available. `mrt2_base` is the largest model.
+## Usage
 
-### 3. Build or Run a Player
+### Swift Player (macOS App)
 
-Once the shared core is built and a model is downloaded, launch a player:
-
-**Swift Player:**
 ```bash
 make run-swift
 ```
 
-**Rust Player:**
+Press `⌘O` (**File → Load Model…**) to select an `.mlxfn` file or folder, type a style prompt, and press `⌘P` (or `Space` when the prompt field is unfocused) to start/pause generation.
+
+### Rust Player (CLI & TUI)
+
 ```bash
+# Build the release binary
 make build-rust
+
+# Launch interactive playback with the TUI dashboard
+./rust-player/target/release/magenta-rust-player play \
+  --model ~/Documents/Magenta/magenta-rt-v2/models/mrt2_small/mrt2_small.mlxfn \
+  --prompt "ambient lofi chords with acoustic guitar"
+
+# Or capture a 10-second 48 kHz stereo WAV clip and exit
+./rust-player/target/release/magenta-rust-player play --record --record-seconds 10
 ```
 
-*(Use `make all` to build everything at once, or see individual project READMEs for details.)*
+See [`rust-player/README.md`](rust-player/README.md) for XDG `config.toml` setup, TUI keybindings, and CLI flags.
 
-## Core Tech & Models Used
+## Local Development, Testing & Installation
 
-All players in this repository interface with the [Magenta RealTime 2](https://github.com/magenta/magenta-realtime) system. Models are exported to the `.mlxfn` format for direct loading by the C++ inference engine (`magentart::core::RealtimeRunner`):
-- **`mrt2_small`** (230M parameters) — Low-latency, runs in real-time on any Apple Silicon Mac (including Air models).
-- **`mrt2_base`** (2.4B parameters) — High-fidelity; requires M1 Pro / Max or better for real-time. This is the largest available model.
+```bash
+make all                  # setup → build-mrt2 → build-swift + build-rust
+make test                 # Run both Swift (swift test) and Rust (cargo test) unit suites
+make -C rust-player lint  # cargo fmt --check + cargo clippy --all-targets -- -D warnings
+make install              # Build and install /Applications/MagentaPlayer.app
+```
+
+**Environment overrides:**
+- `MRT2_BUILD_DIR` — path to shared C++ artifacts (default: `<repo>/mrt2-build`)
+- `MAGENTA_REALTIME_DIR` — path to an existing `magenta-realtime` checkout (skips cloning)
+
+> **Troubleshooting:** If you hear clicks or pitch drift on 44.1 kHz Bluetooth/AirPlay devices, `rust-player` automatically applies a lock-free linear resampler; for pristine native-rate playback, set your output device to **48,000 Hz** in macOS Audio MIDI Setup.
+
+## Contributing
+
+Issues and pull requests are welcome. Before opening a PR:
+1. Run `make test` and `make -C rust-player lint` (and `swiftlint` in `swift-player/` if installed).
+2. Review [`AGENTS.md`](AGENTS.md) for monorepo directory ownership and Beads (`bd`) issue-tracking conventions.
 
 ## Reference Material
 
-- **Inference Engine & Core Core**: [github.com/magenta/magenta-realtime](https://github.com/magenta/magenta-realtime)
+- **Inference Engine & Core**: [github.com/magenta/magenta-realtime](https://github.com/magenta/magenta-realtime)
 - **Official Website**: [magenta.withgoogle.com/mrt2](https://magenta.withgoogle.com/mrt2)
 - **DeepMind MRT2 Documentation**: [magenta.github.io/magenta-realtime/](https://magenta.github.io/magenta-realtime/)
 
----
-
 ## License
 
-This monorepo is licensed under the Apache License 2.0.
+Licensed under the [Apache License 2.0](LICENSE).

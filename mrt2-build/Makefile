@@ -3,7 +3,8 @@
 # Builds the shared MRT2 C++ inference library used by all players in this
 # monorepo. Outputs into this directory:
 #
-#   libmagentart-core.a   — static library to link against
+#   libmagentart_core.a   — core static library
+#   libmagentart_all.a    — merged fat static library (core + transitive deps)
 #   include/magentart/    — public C++ headers
 #
 # Can be invoked directly or via the root Makefile:
@@ -12,7 +13,7 @@
 #
 # Targets:
 #   setup        Clone magenta-realtime & install Python/MLX dependencies
-#   build-mrt2   Compile libmagentart-core.a and copy headers
+#   build-mrt2   Compile libmagentart_core.a, merge libmagentart_all.a, and copy headers
 #   clean        Remove cloned source and build artifacts
 #   help         Show this message
 
@@ -113,7 +114,7 @@ setup:
 # Uses cmake -S/-B syntax so there are no fragile nested 'cd' calls.
 
 build-mrt2: setup
-	@echo "=== Building libmagentart-core.a ==="
+	@echo "=== Building libmagentart_core.a and libmagentart_all.a ==="
 	@if [ ! -d "$(MAGENTA_REALTIME_DIR)" ]; then \
 		echo "ERROR: source not found at $(MAGENTA_REALTIME_DIR)."; \
 		echo "       Run 'make setup' first."; \
@@ -121,7 +122,7 @@ build-mrt2: setup
 	fi
 	cmake -S "$(MAGENTA_REALTIME_DIR)" \
 	      -B "$(CMAKE_BUILD_DIR)" \
-	      -DMAGENTART_BUILD_EXAMPLES=OFF \
+	      -DMAGENTART_BUILD_EXAMPLES=ON \
 	      -DMAGENTART_BUILD_TESTS=OFF \
 	      -DCMAKE_BUILD_TYPE=Release \
 	      -DCMAKE_POLICY_VERSION_MINIMUM=3.5
@@ -155,10 +156,12 @@ build-mrt2: setup
 	@# every transitive dep (TFLite, MLX, SentencePiece, abseil, ruy, …) in Package.swift.
 	@LINK_TXT="$(CMAKE_BUILD_DIR)/examples/mrt2/standalone/CMakeFiles/mrt2_standalone.dir/link.txt"; \
 	if [ -f "$$LINK_TXT" ]; then \
+		TMP_LIBS="$$(mktemp)"; \
 		grep -oE '\.\./\.\./\.\./[^ ]+\.a' "$$LINK_TXT" \
 			| sed "s|../../../|$(CMAKE_BUILD_DIR)/|g" \
-			> /tmp/mrt2_libs.txt; \
-		xargs libtool -static -o "$(OUT_LIB_DIR)/libmagentart_all.a" < /tmp/mrt2_libs.txt; \
+			> "$$TMP_LIBS"; \
+		xargs libtool -static -o "$(OUT_LIB_DIR)/libmagentart_all.a" < "$$TMP_LIBS"; \
+		rm -f "$$TMP_LIBS"; \
 		echo "  merged  : $(OUT_LIB_DIR)/libmagentart_all.a ($$(du -sh $(OUT_LIB_DIR)/libmagentart_all.a | cut -f1))"; \
 	else \
 		echo "WARNING: link.txt not found — libmagentart_all.a not created."; \
@@ -201,7 +204,7 @@ mrt-download: setup
 clean:
 	@echo "=== Cleaning MRT2 build artifacts ==="
 	@rm -rf "$(MAGENTA_REALTIME_DIR)" && echo "Removed cloned source."       || true
-	@rm -f  "$(OUT_LIB_DIR)/libmagentart-core.a" && echo "Removed library." || true
+	@rm -f  "$(OUT_LIB_DIR)/libmagentart_core.a" "$(OUT_LIB_DIR)/libmagentart_all.a" "$(OUT_LIB_DIR)/build.log" && echo "Removed libraries and build log." || true
 	@rm -rf "$(OUT_INCLUDE_DIR)/magentart"        && echo "Removed headers." || true
 	@rm -rf "$(PYTHON_VENV)"                       && echo "Removed venv."   || true
 	@echo "Clean complete."

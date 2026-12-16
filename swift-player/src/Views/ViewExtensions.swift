@@ -3,7 +3,7 @@ import SwiftUI
 // A simple alert for error handling
 struct ErrorAlert: ViewModifier {
     @Binding var error: Error?
-    
+
     func body(content: Content) -> some View {
         content
             .alert("Error", isPresented: Binding(

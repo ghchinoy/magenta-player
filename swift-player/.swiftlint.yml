@@ -1,0 +1,33 @@
+# SwiftLint configuration for MagentaSwiftPlayer (macOS SwiftUI + DSP)
+disabled_rules:
+  - file_length
+  - type_body_length
+  - function_body_length
+  - line_length
+
+identifier_name:
+  excluded:
+    - id
+    - l
+    - r
+    - x
+    - y
+    - w
+    - h
+    - i
+    - n
+    - c
+    - f
+    - m
+    - db
+    - fm
+    - pt
+    - pL
+    - pR
+
+custom_rules:
+  no_uikit_imports:
+    name: "UIKit Import"
+    regex: "import UIKit"
+    message: "macOS applications should use AppKit or SwiftUI natively instead of UIKit."
+    severity: warning

@@ -19,7 +19,7 @@
 # Override the shared library path (e.g. CI):
 #   make build-swift MRT2_BUILD_DIR=/path/to/mrt2-build
 
-.PHONY: help setup build-mrt2 build-swift run-swift all clean clean-legacy
+.PHONY: help setup build-mrt2 build-swift run-swift install test all clean clean-legacy
 
 # --------------------------------------------------------------------------- #
 # Paths                                                                         #
@@ -62,6 +62,8 @@ help:
 	@echo "  build-mrt2   Delegate to shared mrt2-build: compile C++ engine"
 	@echo "  build-swift  Release build + assemble .app bundle"
 	@echo "  run-swift    Build (if needed) and launch MagentaPlayer.app via open"
+	@echo "  install      Install MagentaPlayer.app to /Applications/"
+	@echo "  test         Run Swift unit tests"
 	@echo "  all          build-mrt2 → build-swift"
 	@echo "  clean        Remove Swift .build/ artifacts"
 	@echo ""
@@ -136,6 +138,10 @@ run-swift: build-mrt2
 	@cp "$(SELF_DIR)/Resources/AppIcon.icns"   "$(APP_BUNDLE)/Contents/Resources/"
 	@echo "Opening $(APP_BUNDLE) ..."
 	open "$(APP_BUNDLE)"
+
+test:
+	@echo "=== Running Swift unit tests ==="
+	MRT2_BUILD_DIR="$(MRT2_BUILD_DIR)" swift test
 
 # --------------------------------------------------------------------------- #
 # Aggregate                                                                     #

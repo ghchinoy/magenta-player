@@ -20,10 +20,10 @@ enum PlayerError: LocalizedError {
             Shared model resources not found at:
               \(dir)
             Run the following command to download them:
-              mrt2-build/.venv/bin/mrt models init
+              make mrt-init
             """
-        case .modelLoadFailed(let p):
-            return "Failed to load model at \(URL(fileURLWithPath: p).lastPathComponent)."
+        case .modelLoadFailed(let path):
+            return "Failed to load model at \(URL(fileURLWithPath: path).lastPathComponent)."
         case .notLoaded:
             return "No model loaded. Use File > Load Model… before playing."
         }
@@ -32,16 +32,17 @@ enum PlayerError: LocalizedError {
 
 // MARK: - Engine handle
 
-/// Wraps the opaque C MagentaEngineRef so it can be safely captured across
-/// isolation boundaries. All bridge functions that accept this handle are
-/// documented thread-safe in magentart_bridge.h.
-private final class EngineHandle: @unchecked Sendable {
+/// Owns the opaque C MagentaEngineRef so it can be safely retained across
+/// isolation boundaries (audio render block, background load tasks, metrics
+/// timer). Callers retain `EngineHandle` strongly — never a bare
+/// `MagentaEngineRef` — so the underlying C++ runner cannot be destroyed while
+/// in use.
+final class EngineHandle: @unchecked Sendable {
     let ref: MagentaEngineRef
 
     init?() {
-        let r = magentart_create()
-        guard r != nil else { return nil }
-        ref = r!
+        guard let created = magentart_create() else { return nil }
+        ref = created
     }
 
     deinit {
@@ -50,119 +51,147 @@ private final class EngineHandle: @unchecked Sendable {
     }
 }
 
-// MARK: - Level tracker
+// MARK: - Level tracker (lock-free atomic)
 
-/// Holds the most-recent per-channel RMS level.
-/// Written by the audio render thread, read by the metrics timer.
-/// Aligned 32-bit float stores on Apple Silicon are single-instruction,
-/// making this safe for metering (a stale frame is acceptable).
+/// Holds the most-recent per-channel RMS level using C11/Clang release-acquire
+/// 32-bit atomics (safe across the CoreAudio RT thread and UI telemetry timer
+/// with zero locks and zero TSan data races).
 final class LevelTracker: @unchecked Sendable {
-    var left:  Float = 0
-    var right: Float = 0
+    private let storage: UnsafeMutablePointer<UInt32>
+
+    init() {
+        storage = UnsafeMutablePointer<UInt32>.allocate(capacity: 2)
+        storage.initialize(repeating: 0, count: 2)
+    }
+
+    deinit {
+        storage.deinitialize(count: 2)
+        storage.deallocate()
+    }
+
+    var left: Float {
+        get { Float(bitPattern: magentart_atomic_load_u32(storage)) }
+        set { magentart_atomic_store_u32(storage, newValue.bitPattern) }
+    }
+
+    var right: Float {
+        get { Float(bitPattern: magentart_atomic_load_u32(storage.advanced(by: 1))) }
+        set { magentart_atomic_store_u32(storage.advanced(by: 1), newValue.bitPattern) }
+    }
 }
 
-// MARK: - Waveform buffer
+// MARK: - Waveform buffer (lock-free atomic, zero-alloc snapshots)
 
 /// Lock-free circular buffer of peak-amplitude pairs written by the audio
 /// render thread, read by the Canvas in WaveformView at 30 fps.
-///
-/// Each render callback pushes `samplesPerCallback` pairs (one peak per
-/// `chunkSize`-sample chunk). Natural Apple Silicon float-store atomicity
-/// is sufficient — a stale or torn waveform frame is visually imperceptible.
+/// Uses fixed unmanaged storage + atomic loads/stores so Swift CoW/array races
+/// cannot occur and Canvas snapshots perform zero heap allocations.
 final class WaveformBuffer: @unchecked Sendable {
-    static let capacity        = 512   // display columns of rolling history
-    static let samplesPerPush  = 8     // peaks pushed per render callback
-    // chunk = frameCount / samplesPerPush (≈64 samples @ 512-frame buffer)
+    static let capacity = 512        // display columns of rolling history
+    static let samplesPerPush = 8    // peaks pushed per render callback
 
-    // Written by audio thread, read by Canvas — no locking needed for display
-    private(set) var peaksL = [Float](repeating: 0, count: capacity)
-    private(set) var peaksR = [Float](repeating: 0, count: capacity)
-    // `head` is the NEXT write position (oldest visible sample is at head,
-    // newest is at head-1 mod capacity)
-    private(set) var head   = 0
+    private let peaksL: UnsafeMutablePointer<UInt32>
+    private let peaksR: UnsafeMutablePointer<UInt32>
+    private let headStorage: UnsafeMutablePointer<UInt32>
 
-    /// Push one peak pair. Call from the audio render thread.
-    func push(l: Float, r: Float) {
-        peaksL[head] = l
-        peaksR[head] = r
-        head = (head + 1) % Self.capacity
+    init() {
+        peaksL = UnsafeMutablePointer<UInt32>.allocate(capacity: Self.capacity)
+        peaksL.initialize(repeating: 0, count: Self.capacity)
+        peaksR = UnsafeMutablePointer<UInt32>.allocate(capacity: Self.capacity)
+        peaksR.initialize(repeating: 0, count: Self.capacity)
+        headStorage = UnsafeMutablePointer<UInt32>.allocate(capacity: 1)
+        headStorage.initialize(to: 0)
     }
 
-    /// Snapshot the buffer into two flat arrays ordered oldest→newest,
-    /// safe to call from any thread (minor tearing is acceptable for display).
-    func snapshot() -> (l: [Float], r: [Float]) {
-        let h = head
-        var l = [Float](repeating: 0, count: Self.capacity)
-        var r = [Float](repeating: 0, count: Self.capacity)
+    deinit {
+        peaksL.deinitialize(count: Self.capacity)
+        peaksL.deallocate()
+        peaksR.deinitialize(count: Self.capacity)
+        peaksR.deallocate()
+        headStorage.deinitialize(count: 1)
+        headStorage.deallocate()
+    }
+
+    /// Push one peak pair. Call from the audio render thread (lock-free).
+    func push(left: Float, right: Float) {
+        let h = Int(magentart_atomic_load_u32(headStorage))
+        magentart_atomic_store_u32(peaksL.advanced(by: h), left.bitPattern)
+        magentart_atomic_store_u32(peaksR.advanced(by: h), right.bitPattern)
+        let next = (h + 1) % Self.capacity
+        magentart_atomic_store_u32(headStorage, UInt32(next))
+    }
+
+    /// Copy the buffer ordered oldest→newest into caller-owned arrays (reused
+    /// across frames for zero per-frame allocations).
+    func copySnapshot(intoL destL: inout [Float], intoR destR: inout [Float]) {
+        if destL.count != Self.capacity { destL = [Float](repeating: 0, count: Self.capacity) }
+        if destR.count != Self.capacity { destR = [Float](repeating: 0, count: Self.capacity) }
+        let h = Int(magentart_atomic_load_u32(headStorage))
         for i in 0 ..< Self.capacity {
             let src = (h + i) % Self.capacity
-            l[i] = peaksL[src]
-            r[i] = peaksR[src]
+            destL[i] = Float(bitPattern: magentart_atomic_load_u32(peaksL.advanced(by: src)))
+            destR[i] = Float(bitPattern: magentart_atomic_load_u32(peaksR.advanced(by: src)))
         }
+    }
+
+    /// Convenience allocating snapshot (used by unit tests).
+    func snapshot() -> (l: [Float], r: [Float]) {
+        var l = [Float](repeating: 0, count: Self.capacity)
+        var r = [Float](repeating: 0, count: Self.capacity)
+        copySnapshot(intoL: &l, intoR: &r)
         return (l, r)
+    }
+}
+
+// MARK: - TelemetryStore (decoupled from PlayerManager to prevent full-tree redraws)
+
+@MainActor
+final class TelemetryStore: ObservableObject {
+    @Published var audioLevels: (left: Float, right: Float) = (0.0, 0.0)
+    @Published var metrics: EngineMetrics?
+
+    func update(levels: (left: Float, right: Float), metrics: EngineMetrics?) {
+        self.audioLevels = levels
+        self.metrics = metrics
+    }
+
+    func resetLevels() {
+        self.audioLevels = (0.0, 0.0)
     }
 }
 
 // MARK: - AudioEngineManager
 
-@MainActor
-class AudioEngineManager: NSObject {
-    let engine = AVAudioEngine()
-    var sourceNode: AVAudioSourceNode?
+/// Owns the CoreAudio AVAudioEngine pipeline. Configured and started off the
+/// main actor so launch-time HAL negotiation never blocks the first SwiftUI frame.
+final class AudioEngineManager: @unchecked Sendable {
+    private let lock = NSLock()
+    private let engine = AVAudioEngine()
+    private var sourceNode: AVAudioSourceNode?
+    private var isStarted = false
 
-    func start() {
-        do {
-            try engine.start()
-        } catch {
-            print("[AudioEngineManager] Failed to start: \(error)")
+    func configureAndStart(handle: EngineHandle?, levels: LevelTracker, waveform: WaveformBuffer) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard sourceNode == nil else {
+            if !isStarted {
+                do {
+                    try engine.start()
+                    isStarted = true
+                } catch {
+                    print("[AudioEngineManager] Failed to restart: \(error)")
+                }
+            }
+            return
         }
-    }
 
-    func stop() {
-        engine.stop()
-    }
-}
-
-// MARK: - PlayerManager
-
-@MainActor
-class PlayerManager: ObservableObject {
-    @Published var state          = PlayerState()
-    @Published var parameters     = ParameterValues()
-    @Published var isModelLoaded  = false
-    @Published var error: Error?
-
-    private let handle: EngineHandle?
-    private let audioEngine  = AudioEngineManager()
-    private let levels       = LevelTracker()
-    let waveform             = WaveformBuffer()   // read by WaveformView via @StateObject
-    private var metricsTimer: DispatchSourceTimer?
-
-    init() {
-        handle = EngineHandle()
-        if handle == nil {
-            print("[PlayerManager] WARNING: magentart_create() returned nil — engine unavailable.")
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2) else {
+            print("[AudioEngineManager] Failed to create 48 kHz stereo AVAudioFormat.")
+            return
         }
-    }
 
-    deinit {
-        metricsTimer?.cancel()
-        // EngineHandle.deinit stops and destroys the runner
-    }
-
-    // MARK: - Audio engine setup
-
-    /// Wire up AVAudioSourceNode to pull audio from the C++ engine.
-    /// Call once on app launch (or after loading the first model).
-    func setupAudioEngine() {
-        let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!
-
-        // Capture by value so the render block owns its references — no retain
-        // cycles and no @MainActor isolation issues on the audio thread.
-        let engineRef = handle?.ref
-        let levels    = self.levels
-        let waveform  = self.waveform
-
+        // Strongly capture `handle` (never raw MagentaEngineRef) so the C++
+        // engine cannot be destroyed while CoreAudio is executing this block.
         let source = AVAudioSourceNode(format: format) { _, _, frameCount, outputData in
             let buffers = UnsafeMutableAudioBufferListPointer(outputData)
             guard buffers.count >= 2,
@@ -172,16 +201,16 @@ class PlayerManager: ObservableObject {
             }
             let n = Int(frameCount)
 
-            if let ref = engineRef {
-                // Pull stereo samples from the lock-free ring buffer
-                magentart_read_audio_stereo(ref, pL, pR, frameCount)
+            if let handle {
+                magentart_read_audio_stereo(handle.ref, pL, pR, frameCount)
             } else {
                 memset(pL, 0, n * MemoryLayout<Float>.size)
                 memset(pR, 0, n * MemoryLayout<Float>.size)
             }
 
-            // RMS for level meters — written lock-free, read by metrics timer
-            var sumL: Float = 0, sumR: Float = 0
+            // RMS for level meters — atomic store, lock-free
+            var sumL: Float = 0
+            var sumR: Float = 0
             for i in 0 ..< n {
                 sumL += pL[i] * pL[i]
                 sumR += pR[i] * pR[i]
@@ -190,114 +219,197 @@ class PlayerManager: ObservableObject {
             levels.right = n > 0 ? sqrtf(sumR / Float(n)) : 0
 
             // Waveform buffer — push one peak per chunk of ~64 samples.
-            // samplesPerPush peaks per render call gives ~744 display samples/sec
-            // at 512-frame buffers; 512-slot capacity = ~0.7 s of rolling history.
             let pushCount = WaveformBuffer.samplesPerPush
             let chunkSize = max(1, n / pushCount)
             for c in 0 ..< pushCount {
                 let start = c * chunkSize
-                let end   = min(start + chunkSize, n)
-                var pkL: Float = 0, pkR: Float = 0
+                let end = min(start + chunkSize, n)
+                var pkL: Float = 0
+                var pkR: Float = 0
                 for i in start ..< end {
                     pkL = max(pkL, abs(pL[i]))
                     pkR = max(pkR, abs(pR[i]))
                 }
-                waveform.push(l: pkL, r: pkR)
+                waveform.push(left: pkL, right: pkR)
             }
 
             return noErr
         }
 
-        audioEngine.sourceNode = source
-        audioEngine.engine.attach(source)
-        audioEngine.engine.connect(source, to: audioEngine.engine.mainMixerNode, format: format)
-        audioEngine.start()
+        sourceNode = source
+        engine.attach(source)
+        engine.connect(source, to: engine.mainMixerNode, format: format)
+
+        do {
+            try engine.start()
+            isStarted = true
+        } catch {
+            print("[AudioEngineManager] Failed to start: \(error)")
+        }
+    }
+
+    func stopAndTeardown() {
+        lock.lock()
+        defer { lock.unlock() }
+        if isStarted {
+            engine.stop()
+            isStarted = false
+        }
+        if let node = sourceNode {
+            engine.detach(node)
+            sourceNode = nil
+        }
+    }
+}
+
+// MARK: - PlayerManager
+
+@MainActor
+class PlayerManager: ObservableObject {
+    @Published var state = PlayerState()
+    @Published var parameters = ParameterValues()
+    @Published var isModelLoaded = false
+    @Published var error: Error?
+
+    let telemetry = TelemetryStore()
+    let waveform = WaveformBuffer()
+
+    private var handle: EngineHandle?
+    private let audioEngine = AudioEngineManager()
+    private let levels = LevelTracker()
+    private var metricsTimer: DispatchSourceTimer?
+    private var promptDebounceTask: Task<Void, Never>?
+    private var loadTask: Task<Void, Never>?
+    private var loadGeneration: UInt64 = 0
+    private var hasBootstrapped = false
+
+    init() {
+        // Lightweight init: defer C++ RealtimeRunner construction, CoreAudio
+        // HAL startup, and FileManager checks off the main actor until after
+        // the first SwiftUI frame renders (`bootstrap()`).
+    }
+
+    deinit {
+        metricsTimer?.cancel()
+        promptDebounceTask?.cancel()
+        loadTask?.cancel()
+        audioEngine.stopAndTeardown()
+    }
+
+    // MARK: - Async launch bootstrap (quick-bounce safe)
+
+    /// Initializes the C++ engine, starts AVAudioEngine, and restores the last
+    /// model off the main actor so the first SwiftUI frame renders immediately.
+    func bootstrap() async {
+        guard !hasBootstrapped else { return }
+        hasBootstrapped = true
+
+        let engineHandle = await ensureEngineHandle()
+        let audio = self.audioEngine
+        let levels = self.levels
+        let waveform = self.waveform
+
+        await Task.detached(priority: .userInitiated) {
+            audio.configureAndStart(handle: engineHandle, levels: levels, waveform: waveform)
+        }.value
+
+        await restoreLastModel()
+    }
+
+    private func ensureEngineHandle() async -> EngineHandle? {
+        if let existing = handle { return existing }
+        let created = await Task.detached(priority: .userInitiated) {
+            EngineHandle()
+        }.value
+        if created == nil {
+            print("[PlayerManager] WARNING: magentart_create() returned nil — engine unavailable.")
+        }
+        if handle == nil {
+            handle = created
+        }
+        return handle
     }
 
     // MARK: - Load model
 
     /// Walk up from the model file looking for a sibling `resources/` directory.
     /// Falls back to the standard `mrt models init` download location.
-    private func resolveResourcesDir(for modelURL: URL) -> String {
+    nonisolated private static func resolveResourcesDir(for modelURL: URL) -> String {
         let fm = FileManager.default
         var dir = modelURL.deletingLastPathComponent()
         for _ in 0 ..< 5 {
             let candidate = dir.appendingPathComponent("resources")
             if fm.fileExists(atPath: candidate.path) { return candidate.path }
             let parent = dir.deletingLastPathComponent()
-            if parent == dir { break }   // reached filesystem root
+            if parent == dir { break }
             dir = parent
         }
-        // Standard path written by `mrt models init`
         return fm.homeDirectoryForCurrentUser
             .appendingPathComponent("Documents/Magenta/magenta-rt-v2/resources")
             .path
     }
 
     func loadModel(at path: String) {
-        guard let ref = handle?.ref else {
-            error = PlayerError.engineCreationFailed
-            return
-        }
-
         // CRITICAL: stop the inference thread before reloading model weights.
-        // load_model() does NOT pause a running inference loop for you — if
-        // called while state.isPlaying, the inference thread (on its own OS
-        // thread) is actively reading model weight tensors via mlx::core ops
-        // at the exact moment load_model() reassigns them, producing a
-        // null-pointer SIGSEGV deep inside mlx::core::scheduler. Confirmed via
-        // three crash reports, all identical signature. See
-        // docs/mrt2-integration.md "Never Load a Model While Playing".
         if state.isPlaying {
             stop()
         }
 
-        let url          = URL(fileURLWithPath: path)
-        let name         = url.lastPathComponent
-        let resourcesDir = resolveResourcesDir(for: url)
+        loadGeneration &+= 1
+        let generation = loadGeneration
+        loadTask?.cancel()
 
+        let url = URL(fileURLWithPath: path)
+        let name = url.lastPathComponent
         state.modelName = "Loading \(name)…"
 
-        Task.detached(priority: .userInitiated) { [weak self] in
-            // init_assets loads SpectroStream (token→audio) and MusicCoCa (text encoder).
-            // Without this, generate_frame produces silence.
-            let assetsOk = magentart_init_assets(ref, resourcesDir)
-            guard assetsOk else {
-                await MainActor.run { [weak self] in
-                    self?.state.modelName = "Not Loaded"
-                    self?.error = PlayerError.assetsNotFound(resourcesDir: resourcesDir)
-                }
+        loadTask = Task { [weak self] in
+            guard let self else { return }
+            guard let engineHandle = await self.ensureEngineHandle() else {
+                self.state.modelName = "Not Loaded"
+                self.error = PlayerError.engineCreationFailed
                 return
             }
 
-            // load_model compiles the MLX transformer graph — blocks for several seconds
-            let modelOk  = magentart_load_model(ref, path)
-            let metrics  = magentart_get_metrics(ref)
+            let audio = self.audioEngine
+            let levels = self.levels
+            let waveform = self.waveform
 
-            await MainActor.run { [weak self] in
-                guard let self else { return }
-                if modelOk {
-                    self.state.modelName = name
-                    self.state.metrics   = EngineMetrics(from: metrics)
-                    self.isModelLoaded   = true
-                    self.applyParameters()
+            let outcome: Result<MagentaMetrics, PlayerError> = await Task.detached(priority: .userInitiated) {
+                audio.configureAndStart(handle: engineHandle, levels: levels, waveform: waveform)
+                let resourcesDir = Self.resolveResourcesDir(for: url)
 
-                    // load_model() auto-starts the inference thread on success
-                    // (realtime_runner.cpp:72 — undocumented in the header).
-                    // bypass_ defaults to false, so audio would flow
-                    // immediately while our own state.isPlaying stays false
-                    // (we never called play()) — sound plays, button still
-                    // says "Play". Stop explicitly so engine state matches UI
-                    // state; the user's next Play() does a full fresh start
-                    // with normal priming, as always.
-                    self.stop()
+                let assetsOk = magentart_init_assets(engineHandle.ref, resourcesDir)
+                guard assetsOk else {
+                    return .failure(.assetsNotFound(resourcesDir: resourcesDir))
+                }
 
-                    // Persist path for auto-restore on next launch
-                    UserDefaults.standard.set(path, forKey: "LastLoadedModelPath")
-                } else {
-                    self.state.modelName = "Not Loaded"
-                    self.isModelLoaded   = false
-                    self.error = PlayerError.modelLoadFailed(path: path)
+                let modelOk = magentart_load_model(engineHandle.ref, path)
+                guard modelOk else {
+                    return .failure(.modelLoadFailed(path: path))
+                }
+
+                return .success(magentart_get_metrics(engineHandle.ref))
+            }.value
+
+            guard self.loadGeneration == generation, !Task.isCancelled else { return }
+
+            switch outcome {
+            case .success(let metrics):
+                self.state.modelName = name
+                self.telemetry.metrics = EngineMetrics(from: metrics)
+                self.isModelLoaded = true
+                self.applyParameters()
+                // load_model() auto-starts the inference thread; stop so engine
+                // state matches UI state until the user presses Play.
+                self.stop()
+                UserDefaults.standard.set(path, forKey: "LastLoadedModelPath")
+
+            case .failure(let loadError):
+                self.state.modelName = "Not Loaded"
+                self.isModelLoaded = false
+                self.error = loadError
+                if case .modelLoadFailed = loadError {
                     UserDefaults.standard.removeObject(forKey: "LastLoadedModelPath")
                 }
             }
@@ -305,69 +417,67 @@ class PlayerManager: ObservableObject {
     }
 
     /// Restore the last-loaded model path if it exists and is still valid on disk.
-    func restoreLastModel() {
-        guard let path = UserDefaults.standard.string(forKey: "LastLoadedModelPath"),
-              FileManager.default.fileExists(atPath: path) else { return }
-        loadModel(at: path)
+    func restoreLastModel() async {
+        let savedPath: String? = await Task.detached(priority: .utility) {
+            guard let path = UserDefaults.standard.string(forKey: "LastLoadedModelPath"),
+                  FileManager.default.fileExists(atPath: path) else { return nil }
+            return path
+        }.value
+        if let savedPath {
+            loadModel(at: savedPath)
+        }
     }
 
     // MARK: - Playback control
 
     /// Start fresh: clear context, prime ring buffer, begin generating.
     func play() {
-        guard let ref = handle?.ref else { error = PlayerError.engineCreationFailed; return }
-        guard magentart_is_loaded(ref)  else { error = PlayerError.notLoaded; return }
+        guard let engineHandle = handle else { error = PlayerError.engineCreationFailed; return }
+        guard magentart_is_loaded(engineHandle.ref) else { error = PlayerError.notLoaded; return }
 
         state.isPlaying = true
-        state.isPaused  = false
-        state.metrics   = nil             // clear stale metrics from prior session
+        state.isPaused = false
+        telemetry.metrics = nil
 
-        magentart_reset_dropped_frames(ref)   // dropped_frames counts from this play only
-        magentart_set_bypass(ref, true)       // silent during prime
-        magentart_trigger_reset(ref)
-        magentart_start(ref)
+        magentart_reset_dropped_frames(engineHandle.ref)
+        magentart_set_bypass(engineHandle.ref, true)
+        magentart_trigger_reset(engineHandle.ref)
+        magentart_start(engineHandle.ref)
         startMetricsTimer()
 
-        Task {
+        Task { [weak self] in
             try? await Task.sleep(nanoseconds: 80_000_000)   // 2 × 40 ms frames
-            await MainActor.run { [weak self] in
-                guard let self, let ref = self.handle?.ref,
-                      self.state.isPlaying, !self.state.isPaused else { return }
-                magentart_set_bypass(ref, false)
-            }
+            guard let self, let currentHandle = self.handle,
+                  self.state.isPlaying, !self.state.isPaused else { return }
+            magentart_set_bypass(currentHandle.ref, false)
         }
     }
 
     /// Pause: bypass output, keep inference thread running, context intact.
-    /// Resume is seamless — no reset, no priming delay.
     func pause() {
-        guard let ref = handle?.ref, state.isPlaying, !state.isPaused else { return }
+        guard let engineHandle = handle, state.isPlaying, !state.isPaused else { return }
         state.isPaused = true
-        magentart_set_bypass(ref, true)
-        // Leave metrics timer running so the Performance panel stays live.
+        magentart_set_bypass(engineHandle.ref, true)
     }
 
     /// Resume from pause: unmute bypass, audio flows immediately.
     func resume() {
-        guard let ref = handle?.ref, state.isPlaying, state.isPaused else { return }
+        guard let engineHandle = handle, state.isPlaying, state.isPaused else { return }
         state.isPaused = false
-        magentart_set_bypass(ref, false)
+        magentart_set_bypass(engineHandle.ref, false)
     }
 
     /// Stop: halt inference thread, clear bypass, reset state.
     func stop() {
-        guard let ref = handle?.ref else { return }
-        magentart_stop(ref)
-        magentart_set_bypass(ref, true)
+        guard let engineHandle = handle else { return }
+        magentart_stop(engineHandle.ref)
+        magentart_set_bypass(engineHandle.ref, true)
         state.isPlaying = false
-        state.isPaused  = false
+        state.isPaused = false
         stopMetricsTimer()
     }
 
-    /// Space-bar / menu-bar smart toggle:
-    ///   stopped  → play   (fresh start with reset)
-    ///   playing  → pause  (silent, context preserved)
-    ///   paused   → resume (seamless, no reset)
+    /// Smart toggle: stopped → play, playing → pause, paused → resume.
     func smartToggle() {
         if !state.isPlaying {
             play()
@@ -380,8 +490,7 @@ class PlayerManager: ObservableObject {
 
     // MARK: - Parameter forwarding
 
-    /// Push current ParameterValues to the engine. Call after load and after
-    /// any parameter change in the UI.
+    /// Push all current ParameterValues to the engine (used after model load).
     func applyParameters() {
         guard let ref = handle?.ref else { return }
         magentart_set_temperature(ref, parameters.temperature)
@@ -389,16 +498,31 @@ class PlayerManager: ObservableObject {
         magentart_set_volume_db(ref, parameters.volume)
         magentart_set_mute(ref, parameters.mute)
         magentart_set_midi_gate_enabled(ref, parameters.midigate)
-        // Buffer: 4096 samples = ~85 ms = 2 inference frames of headroom.
-        // Default is 2048 (~42 ms), which leaves only 2.7 ms above one frame —
-        // insufficient to absorb Metal GPU scheduling jitter, causing underruns.
         magentart_set_buffer_size(ref, UInt32(parameters.buffersize))
-        // Text prompt: the primary creative control — steers MusicCoCa style embedding.
         magentart_set_text_prompt(ref, parameters.textPrompt)
-        // CFG weights: how strongly each conditioning signal overrides the audio context.
         magentart_set_cfg_musiccoca(ref, parameters.cfgmusiccoca)
         magentart_set_cfg_notes(ref, parameters.cfgnotes)
         magentart_set_cfg_drums(ref, parameters.cfgdrums)
+    }
+
+    /// Targeted CFG setters so slider drags never trigger redundant MusicCoCa
+    /// text-prompt re-encoding.
+    func setCfgMusicCoCa(_ value: Float) {
+        parameters.cfgmusiccoca = value
+        guard let ref = handle?.ref else { return }
+        magentart_set_cfg_musiccoca(ref, value)
+    }
+
+    func setCfgNotes(_ value: Float) {
+        parameters.cfgnotes = value
+        guard let ref = handle?.ref else { return }
+        magentart_set_cfg_notes(ref, value)
+    }
+
+    func setCfgDrums(_ value: Float) {
+        parameters.cfgdrums = value
+        guard let ref = handle?.ref else { return }
+        magentart_set_cfg_drums(ref, value)
     }
 
     /// Human-readable model description derived from the loaded filename.
@@ -406,7 +530,7 @@ class PlayerManager: ObservableObject {
         let name = state.modelName
         if name == "Not Loaded" || name.hasPrefix("Loading") { return name }
         if name.contains("small") { return "\(name)  ·  230 M params" }
-        if name.contains("base")  { return "\(name)  ·  2.4 B params" }
+        if name.contains("base") { return "\(name)  ·  2.4 B params" }
         return name
     }
 
@@ -416,8 +540,6 @@ class PlayerManager: ObservableObject {
     }
 
     /// Clear the audio context window and re-anchor to the current text prompt.
-    /// Safe to call mid-playback — the transition is click-free (one-frame fade).
-    /// Most effective when combined with a prompt change.
     func resetContext() {
         guard let ref = handle?.ref else { return }
         magentart_trigger_reset(ref)
@@ -435,33 +557,50 @@ class PlayerManager: ObservableObject {
         magentart_set_mute(ref, muted)
     }
 
-    /// Update the text style prompt live — safe to call on every keystroke.
-    /// Does not go through the full applyParameters() to avoid redundant calls.
-    func setTextPrompt(_ text: String) {
-        parameters.textPrompt = text
-        guard let ref = handle?.ref else { return }
-        magentart_set_text_prompt(ref, text)
+    func toggleMute() {
+        setMute(!parameters.mute)
+    }
+
+    /// Update the text style prompt live. Pass `immediate: false` while typing
+    /// to debounce MusicCoCa TFLite encoding by 250 ms; pass `immediate: true`
+    /// on submit or clear.
+    func setTextPrompt(_ text: String, immediate: Bool = true) {
+        if parameters.textPrompt != text {
+            parameters.textPrompt = text
+        }
+        promptDebounceTask?.cancel()
+        guard let engineHandle = handle else { return }
+
+        if immediate {
+            magentart_set_text_prompt(engineHandle.ref, text)
+        } else {
+            promptDebounceTask = Task {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                guard !Task.isCancelled else { return }
+                magentart_set_text_prompt(engineHandle.ref, text)
+            }
+        }
     }
 
     // MARK: - Metrics polling
 
     private func startMetricsTimer() {
         metricsTimer?.cancel()
-        let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
-        timer.schedule(deadline: .now(), repeating: .milliseconds(100))
+        guard let engineHandle = handle else { return }
 
-        let engineRef = handle?.ref
-        let levels    = self.levels
+        let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
+        timer.schedule(deadline: .now(), repeating: .milliseconds(200))
+
+        let levels = self.levels
+        let telemetry = self.telemetry
 
         timer.setEventHandler { [weak self] in
-            guard let ref = engineRef else { return }
-            let m = magentart_get_metrics(ref)
+            let m = magentart_get_metrics(engineHandle.ref)
             let l = levels.left
             let r = levels.right
             Task { @MainActor [weak self] in
                 guard let self, self.state.isPlaying else { return }
-                self.state.audioLevels = (l, r)
-                self.state.metrics     = EngineMetrics(from: m)
+                telemetry.update(levels: (l, r), metrics: EngineMetrics(from: m))
             }
         }
 
@@ -472,35 +611,6 @@ class PlayerManager: ObservableObject {
     private func stopMetricsTimer() {
         metricsTimer?.cancel()
         metricsTimer = nil
-        state.audioLevels = (0.0, 0.0)
-    }
-}
-
-// MARK: - MIDIManager
-
-class MIDIManager {
-    private let midiClient: MIDIClientRef
-    private let inputPort:  MIDIPortRef
-
-    init?(onReceived: @escaping (MIDIEvent) -> Void) {
-        var client: MIDIClientRef = 0
-        let clientStatus = MIDIClientCreateWithBlock(
-            "MagentaMIDIClient" as CFString, &client) { _ in }
-        guard clientStatus == noErr else { return nil }
-        midiClient = client
-
-        var port: MIDIPortRef = 0
-        let portStatus = MIDIInputPortCreateWithBlock(
-            client, "MagentaInputPort" as CFString, &port) { _, _ in }
-        guard portStatus == noErr else {
-            MIDIClientDispose(client)
-            return nil
-        }
-        inputPort = port
-    }
-
-    deinit {
-        MIDIPortDispose(inputPort)
-        MIDIClientDispose(midiClient)
+        telemetry.resetLevels()
     }
 }

@@ -12,10 +12,11 @@
 #
 # Targets:
 #   setup         — Set up Python/MLX environment and clone magenta-realtime
-#   build-mrt2    — Build shared libmagentart-core.a + headers into mrt2-build/
+#   build-mrt2    — Build shared libmagentart_core.a + libmagentart_all.a + headers into mrt2-build/
 #   build-swift   — Build the Swift player (release binary)
 #   run-swift     — Build (incremental) and launch the Swift player
 #   build-rust    — Build the Rust player CLI
+#   test          — Run Swift and Rust unit test suites
 #   all           — setup → build-mrt2 → build-swift build-rust
 #   clean         — Remove all build artifacts (mrt2 library + all players)
 #   clean-mrt2    — Remove only the shared MRT2 library and cloned source
@@ -23,7 +24,7 @@
 #   clean-rust    — Remove only Rust build artifacts
 #   help          — Show this message
 
-.PHONY: help setup build-mrt2 build-swift run-swift build-rust all \
+.PHONY: help setup build-mrt2 build-swift run-swift build-rust test test-swift test-rust all \
         mrt-init mrt-download \
         install \
         clean clean-mrt2 clean-swift clean-rust
@@ -64,6 +65,7 @@ help:
 	@echo "  build-rust         cargo build → rust-player/target/release/magenta-rust-player"
 	@echo ""
 	@echo "Aggregate:"
+	@echo "  test               Run Swift and Rust unit test suites"
 	@echo "  all                setup → build-mrt2 → build-swift + build-rust"
 	@echo "  clean              Remove all build artifacts"
 
@@ -106,6 +108,18 @@ install: build-swift
 
 build-rust: build-mrt2
 	$(MAKE) -C $(RUST_DIR) build
+
+# --------------------------------------------------------------------------- #
+# Tests                                                                         #
+# --------------------------------------------------------------------------- #
+
+test-swift:
+	$(MAKE) -C $(SWIFT_DIR) test
+
+test-rust:
+	$(MAKE) -C $(RUST_DIR) test
+
+test: test-swift test-rust
 
 # --------------------------------------------------------------------------- #
 # Aggregate                                                                     #

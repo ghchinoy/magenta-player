@@ -6,15 +6,17 @@ This directory builds the [Magenta RealTime 2](https://github.com/magenta/magent
 
 ```
 mrt2-build/
-├── libmagentart-core.a       ← static library (link target for all players)
+├── libmagentart_core.a       ← core static library
+├── libmagentart_all.a        ← merged fat static library (core + transitive deps)
 └── include/
     └── magentart/
         ├── realtime_runner.h ← primary public API
         ├── mlx_engine.h
+        ├── ring_buffer.h
         └── detail/           ← implementation details (included transitively)
 ```
 
-Both the library and headers are **git-ignored** — they are build artifacts, not source. Run `make build-mrt2` to generate them.
+The static libraries, cloned upstream source, and `.venv` are **git-ignored** — run `make build-mrt2` to generate them.
 
 ## Quick start
 
@@ -22,7 +24,7 @@ From the **repo root** (preferred — the root `Makefile` orchestrates everythin
 
 ```bash
 make setup       # clone magenta-realtime + install Python/MLX deps
-make build-mrt2  # compile libmagentart-core.a and copy headers here
+make build-mrt2  # compile libmagentart_core.a, merge libmagentart_all.a, and copy headers here
 ```
 
 Or directly from this directory:
@@ -37,7 +39,7 @@ make build-mrt2
 | Target | Description |
 | :--- | :--- |
 | `make setup` | Creates a Python 3.12 venv at `mrt2-build/.venv`, clones `magenta-realtime` into `mrt2-build/magenta-realtime/`, and installs the `magenta_rt[mlx]` Python package (provides the `mrt` CLI for model downloads). |
-| `make build-mrt2` | Runs `cmake` + `cmake --build` targeting `magentart-core`, then copies `libmagentart-core.a` and all public headers into this directory. Uses `cmake -S/-B` syntax — safe to call from any working directory. |
+| `make build-mrt2` | Runs `cmake` + `cmake --build` targeting `magentart_core`, merges transitive static deps into `libmagentart_all.a`, and copies `libmagentart_core.a` + public headers into this directory. Uses `cmake -S/-B` syntax — safe to call from any working directory. |
 | `make clean` | Removes the cloned source, compiled library, copied headers, and `.venv`. |
 | `make help` | Prints target list and resolved output paths. |
 
@@ -60,10 +62,10 @@ Each player Makefile accepts a `MRT2_BUILD_DIR` variable (defaults to `../mrt2-b
 make setup      # → make -C ../mrt2-build setup
 make build-mrt2 # → make -C ../mrt2-build build-mrt2
 ```
-The `Package.swift` will link `libmagentart-core.a` once the Swift–C++ bridge is wired up.
+`swift-player/Package.swift` links `libmagentart_all.a` via the `MagentaBridge` Objective-C++ target.
 
 **Rust player** (`rust-player/`):
-A `build.rs` reads `MRT2_BUILD_DIR` and passes `libmagentart-core.a` and `include/` to `cxx-build`. See `rust-player/README.md` for details.
+`build.rs` reads `MRT2_BUILD_DIR` and links `libmagentart_all.a` (falling back to `libmagentart_core.a` + discovered CMake deps) while compiling the `cxx` bridge against `include/`. See `rust-player/README.md` for details.
 
 ## Directory contents (annotated)
 
@@ -71,7 +73,7 @@ A `build.rs` reads `MRT2_BUILD_DIR` and passes `libmagentart-core.a` and `includ
 mrt2-build/
 ├── Makefile              ← build orchestration (this is the source of truth)
 ├── README.md             ← this file
-├── .gitignore            ← ignores magenta-realtime/, libmagentart-core.a, .venv/
+├── .gitignore            ← ignores magenta-realtime/, libmagentart_*.a, build.log, .venv/
 ├── include/
 │   └── magentart/        ← populated by `make build-mrt2` (git-ignored)
 ├── magenta-realtime/     ← cloned by `make setup` (git-ignored)

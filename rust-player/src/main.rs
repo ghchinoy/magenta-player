@@ -26,11 +26,11 @@ fn main() {
     // Initialize standard environment logger
     env_logger::init();
 
-    // Load config from standard XDG path
-    let config = load_config();
-
-    // Parse CLI arguments
+    // Parse CLI arguments first so --help / --version / invalid args never touch config on disk
     let cli = Cli::parse();
+
+    // Load config from standard XDG path (read-only)
+    let config = load_config();
 
     match cli.command {
         Some(Commands::Config(cfg_args)) => cli::handle_config(config, cfg_args.action),

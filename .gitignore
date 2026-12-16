@@ -3,6 +3,7 @@
 .dolt/
 *.db
 .beads-credential-key
+.beads.gate.lock
 .beads/proxieddb/
 # Append-only audit log -- noisy for reviewers; Dolt is the real source of truth
 .beads/interactions.jsonl

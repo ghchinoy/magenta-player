@@ -163,6 +163,13 @@ MagentaMetrics magentart_get_metrics(MagentaEngineRef engine);
 /// only the current session's underruns.
 void magentart_reset_dropped_frames(MagentaEngineRef engine);
 
+// ---------------------------------------------------------------------------
+// Lock-free atomic helpers (for RT-safe Swift metering & waveform ring buffer)
+// ---------------------------------------------------------------------------
+
+void magentart_atomic_store_u32(uint32_t* ptr, uint32_t value);
+uint32_t magentart_atomic_load_u32(const uint32_t* ptr);
+
 #ifdef __cplusplus
 }
 #endif

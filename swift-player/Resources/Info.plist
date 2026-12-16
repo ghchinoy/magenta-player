@@ -34,8 +34,10 @@
     <key>LSUIElement</key>
     <false/>
 
-    <!-- Audio: no microphone needed, we only output -->
-    <key>NSMicrophoneUsageDescription</key>
-    <string>Magenta Player uses the audio output only.</string>
+    <!-- App Store / Finder metadata -->
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.music</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>Apache License 2.0</string>
 </dict>
 </plist>

@@ -94,6 +94,42 @@ fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
         .split(popup_layout[1])[1]
 }
 
+/// RAII guard that owns the ratatui terminal in raw/alternate-screen mode and
+/// guarantees terminal restoration on normal exit, error return, OR panic unwind.
+struct TerminalGuard {
+    terminal: Terminal<CrosstermBackend<Box<dyn std::io::Write + Send>>>,
+}
+
+impl TerminalGuard {
+    fn new(tty: Option<File>) -> std::io::Result<Self> {
+        enable_raw_mode()?;
+        let mut writer: Box<dyn std::io::Write + Send> = match tty {
+            Some(f) => Box::new(f),
+            None => Box::new(std::io::stdout()),
+        };
+        if let Err(err) = execute!(writer, EnterAlternateScreen) {
+            let _ = disable_raw_mode();
+            return Err(err);
+        }
+        let backend = CrosstermBackend::new(writer);
+        match Terminal::new(backend) {
+            Ok(terminal) => Ok(Self { terminal }),
+            Err(err) => {
+                let _ = disable_raw_mode();
+                Err(err)
+            }
+        }
+    }
+}
+
+impl Drop for TerminalGuard {
+    fn drop(&mut self) {
+        let _ = disable_raw_mode();
+        let _ = execute!(self.terminal.backend_mut(), LeaveAlternateScreen);
+        let _ = self.terminal.show_cursor();
+    }
+}
+
 pub fn run_tui_dashboard(
     runner: &Arc<cxx::UniquePtr<ffi::RealtimeRunnerBridge>>,
     base_config: AppConfig,
@@ -112,16 +148,15 @@ pub fn run_tui_dashboard(
     // silencing would also kill our stdout-backed rendering.
     let stdout_silencer = tty.as_ref().map(|_| StdoutSilencer::new());
 
-    enable_raw_mode().expect("❌ Failed to enable raw mode");
-
-    // Backend writer: /dev/tty if available, else stdout.
-    let mut writer: Box<dyn std::io::Write + Send> = match tty {
-        Some(f) => Box::new(f),
-        None => Box::new(std::io::stdout()),
+    let mut term_guard = match TerminalGuard::new(tty) {
+        Ok(guard) => guard,
+        Err(err) => {
+            drop(stdout_silencer);
+            eprintln!("❌ Failed to initialize TUI terminal: {}", err);
+            return;
+        }
     };
-    execute!(writer, EnterAlternateScreen).expect("❌ Failed to enter alternate screen");
-    let backend = CrosstermBackend::new(writer);
-    let mut terminal = Terminal::new(backend).expect("❌ Failed to create terminal");
+    let terminal = &mut term_guard.terminal;
 
     // Dynamic history ring for sparkline (will be resized on draw ticks to match terminal columns)
     let mut trans_history: VecDeque<u64> = VecDeque::with_capacity(120);
@@ -129,6 +164,7 @@ pub fn run_tui_dashboard(
 
     // Rolling queue of live audio samples for the oscilloscope visualizer (512 samples)
     let mut oscillo_buffer: VecDeque<f32> = VecDeque::from(vec![0.0f32; 512]);
+    let mut temp_buf = [0.0f32; 1024];
 
     let mut last_trans_ms = 0.0f64;
     let mut last_dropped: u64 = 0;
@@ -206,7 +242,7 @@ pub fn run_tui_dashboard(
                                 input_string.pop();
                             }
                             KeyCode::Char(c) => {
-                                if input_string.len() < 200 {
+                                if input_string.chars().count() < 200 {
                                     input_string.push(c);
                                 }
                             }
@@ -291,11 +327,11 @@ pub fn run_tui_dashboard(
                                 to_save.cfg_drums = cur_cfg_drums;
                                 to_save.volume_db = cur_volume_db;
                                 to_save.midi_gate = cur_midi_gate;
-                                save_config(&to_save);
-                                status_message = Some((
-                                    "✓ Saved current parameters to config.toml".to_string(),
-                                    std::time::Instant::now(),
-                                ));
+                                let msg = match save_config(&to_save) {
+                                    Ok(()) => "✓ Saved current parameters to config.toml".to_string(),
+                                    Err(err) => format!("✗ Failed to save config.toml: {}", err),
+                                };
+                                status_message = Some((msg, std::time::Instant::now()));
                             }
                             _ => {}
                         }
@@ -304,7 +340,6 @@ pub fn run_tui_dashboard(
             }
 
             // Pop live audio samples from CPAL consumer at 30 Hz for butter-smooth TUI animation
-            let mut temp_buf = vec![0.0f32; 1024];
             let num_read = audio_consumer.pop_slice(&mut temp_buf);
             if num_read > 0 {
                 for s in &temp_buf[0..num_read] {
@@ -541,10 +576,9 @@ pub fn run_tui_dashboard(
         Ok(())
     })();
 
-    // Always restore the terminal, even on panic/error
-    let _ = disable_raw_mode();
-    let _ = execute!(terminal.backend_mut(), LeaveAlternateScreen);
-    let _ = terminal.show_cursor();
+    // Drop the terminal guard explicitly before restoring stdout so final output
+    // lands on the normal screen buffer (and Drop also runs on any panic unwind).
+    drop(term_guard);
 
     // Restore the real stdout before we print the final line below.
     drop(stdout_silencer);

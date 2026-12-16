@@ -67,43 +67,64 @@ fn main() {
         .flag_if_supported("-std=c++17")
         .compile("magenta_rust_bridge");
 
-    // 1. Link our primary shared MRT2 library
+    // 1. Link our primary shared MRT2 library.
+    // Prefer the merged fat archive `libmagentart_all.a` (built by `make build-mrt2`)
+    // for deterministic linking; fall back to `libmagentart_core.a` plus discovered
+    // static deps under `magenta-realtime/build` if the merged archive is absent.
     println!("cargo:rustc-link-search=native={}", build_dir.display());
-    println!("cargo:rustc-link-lib=static=magentart_core");
-
-    // 2. Recursively discover and link all static dependencies compiled under magenta-realtime/build
-    let cpp_build_dir = build_dir.join("magenta-realtime/build");
-    if cpp_build_dir.exists() {
-        let mut search_paths = HashSet::new();
-        let mut libs = Vec::new();
-        
-        discover_libs(&cpp_build_dir, &mut search_paths, &mut libs);
-        
-        // Add discovered search paths
-        for path in search_paths {
-            println!("cargo:rustc-link-search=native={}", path.display());
+    let merged_archive = build_dir.join("libmagentart_all.a");
+    let core_archive = build_dir.join("libmagentart_core.a");
+    if merged_archive.exists() {
+        println!("cargo:rustc-link-lib=static=magentart_all");
+        println!("cargo:rerun-if-changed={}", merged_archive.display());
+    } else {
+        println!("cargo:rustc-link-lib=static=magentart_core");
+        if core_archive.exists() {
+            println!("cargo:rerun-if-changed={}", core_archive.display());
         }
-        
-        // Link discovered libraries
-        for lib in libs {
-            println!("cargo:rustc-link-lib=static={}", lib);
+
+        // Recursively discover and link all static dependencies compiled under magenta-realtime/build
+        let cpp_build_dir = build_dir.join("magenta-realtime/build");
+        if cpp_build_dir.exists() {
+            let mut search_paths = HashSet::new();
+            let mut libs = Vec::new();
+
+            discover_libs(&cpp_build_dir, &mut search_paths, &mut libs);
+
+            let mut sorted_paths: Vec<PathBuf> = search_paths.into_iter().collect();
+            sorted_paths.sort();
+            for path in sorted_paths {
+                println!("cargo:rustc-link-search=native={}", path.display());
+            }
+
+            libs.sort();
+            for lib in libs {
+                println!("cargo:rustc-link-lib=static={}", lib);
+            }
         }
     }
 
-    // 3. Link required macOS system frameworks
-    println!("cargo:rustc-link-lib=framework=AppKit");
-    println!("cargo:rustc-link-lib=framework=AudioToolbox");
-    println!("cargo:rustc-link-lib=framework=AVFoundation");
-    println!("cargo:rustc-link-lib=framework=CoreAudio");
-    println!("cargo:rustc-link-lib=framework=CoreMIDI");
-    println!("cargo:rustc-link-lib=framework=Metal");
-    println!("cargo:rustc-link-lib=framework=Foundation");
-    println!("cargo:rustc-link-lib=framework=QuartzCore");
-    println!("cargo:rustc-link-lib=framework=Accelerate");
-    println!("cargo:rustc-link-lib=framework=WebKit");
-    println!("cargo:rustc-link-lib=framework=UniformTypeIdentifiers");
+    // 2. Link required macOS system frameworks (only on macOS targets)
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        for framework in [
+            "Foundation",
+            "Metal",
+            "MetalPerformanceShaders",
+            "QuartzCore",
+            "Accelerate",
+            "AudioToolbox",
+            "AVFoundation",
+            "CoreAudio",
+            "CoreMIDI",
+            "AppKit",
+        ] {
+            println!("cargo:rustc-link-lib=framework={}", framework);
+        }
+    }
 
-    // Rebuild if our source files or this build script change
+    // Rebuild if our source files, env override, key header, or this build script change
+    println!("cargo:rerun-if-env-changed=MRT2_BUILD_DIR");
+    println!("cargo:rerun-if-changed={}", key_header.display());
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/ffi.rs");
     println!("cargo:rerun-if-changed=src/bridge.h");
