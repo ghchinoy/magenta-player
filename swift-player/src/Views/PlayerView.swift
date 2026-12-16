@@ -18,6 +18,11 @@ struct PlayerView: View {
                         .font(.largeTitle)
                         .fontWeight(.bold)
                     HStack(spacing: 6) {
+                        if playerManager.isLoadingModel {
+                            ProgressView()
+                                .controlSize(.small)
+                                .accessibilityLabel("Loading model")
+                        }
                         Text(playerManager.modelDescription)
                             .font(.subheadline)
                             .foregroundColor(.secondary)
@@ -28,6 +33,7 @@ struct PlayerView: View {
                         ) {
                             openModelPicker()
                         }
+                        .disabled(playerManager.isLoadingModel)
                         CompactIconButton(
                             systemImage: "icloud.and.arrow.down",
                             accessibilityLabel: "Download Model",
@@ -35,6 +41,7 @@ struct PlayerView: View {
                         ) {
                             showingDownload = true
                         }
+                        .disabled(playerManager.isLoadingModel)
                     }
                     .animation(.easeInOut(duration: 0.2), value: playerManager.modelDescription)
                 }
@@ -69,7 +76,7 @@ struct PlayerView: View {
                 HStack(spacing: 12) {
                     MainPlaybackButton(
                         state: playerManager.state,
-                        isEnabled: playerManager.isModelLoaded
+                        isEnabled: playerManager.isModelLoaded && !playerManager.isLoadingModel
                     ) {
                         playerManager.smartToggle()
                     }
@@ -87,8 +94,17 @@ struct PlayerView: View {
                 .animation(.easeOut(duration: 0.15), value: playerManager.state.isPlaying)
                 .animation(.easeOut(duration: 0.15), value: playerManager.state.isPaused)
 
-                // Hint shown until first model is loaded
-                if !playerManager.isModelLoaded {
+                // Loading progress indicator or initial hint
+                if playerManager.isLoadingModel {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("Loading assets & compiling MLX graph…")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .transition(.opacity)
+                } else if !playerManager.isModelLoaded {
                     Text("Load a model to begin")
                         .font(.caption)
                         .foregroundColor(.secondary)

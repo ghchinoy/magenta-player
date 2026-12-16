@@ -21,6 +21,7 @@ final class PlayerManagerTests: XCTestCase {
         XCTAssertFalse(sut.state.isPaused)
         XCTAssertFalse(sut.state.isGenerating)
         XCTAssertFalse(sut.isModelLoaded)
+        XCTAssertFalse(sut.isLoadingModel)
         XCTAssertEqual(sut.state.modelName, "Not Loaded")
         XCTAssertEqual(sut.modelDescription, "Not Loaded")
         XCTAssertNil(sut.telemetry.metrics)
@@ -101,14 +102,24 @@ final class PlayerManagerTests: XCTestCase {
     func testResolveResourcesDirPrefersSiblingResourcesOverDefaults() throws {
         let tmp = FileManager.default.temporaryDirectory
             .appendingPathComponent("magenta-player-test-\(UUID().uuidString)")
-        let resources = tmp.appendingPathComponent("resources")
+        let musiccoca = tmp.appendingPathComponent("resources/musiccoca")
+        let spectrostream = tmp.appendingPathComponent("resources/spectrostream")
         let modelDir = tmp.appendingPathComponent("models/mrt2_small")
-        try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: musiccoca, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: spectrostream, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: modelDir, withIntermediateDirectories: true)
+        FileManager.default.createFile(
+            atPath: musiccoca.appendingPathComponent("music_encoder.tflite").path,
+            contents: Data()
+        )
+        FileManager.default.createFile(
+            atPath: spectrostream.appendingPathComponent("decoder.safetensors").path,
+            contents: Data()
+        )
         defer { try? FileManager.default.removeItem(at: tmp) }
 
         let modelURL = modelDir.appendingPathComponent("mrt2_small.mlxfn")
         let resolved = PlayerManager.resolveResourcesDir(for: modelURL)
-        XCTAssertEqual(resolved, resources.path)
+        XCTAssertEqual(resolved, tmp.appendingPathComponent("resources").path)
     }
 }

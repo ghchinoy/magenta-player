@@ -269,6 +269,7 @@ class PlayerManager: ObservableObject {
     @Published var state = PlayerState()
     @Published var parameters = ParameterValues()
     @Published var isModelLoaded = false
+    @Published var isLoadingModel = false
     @Published var error: Error?
 
     let telemetry = TelemetryStore()
@@ -336,24 +337,39 @@ class PlayerManager: ObservableObject {
     /// version that produced them (magenta-realtime v3.0.0 uses MLX 0.32.1).
     private static let lastModelKey = "LastLoadedModelPath_mlx321"
 
-    /// Walk up from the model file looking for a sibling `resources/` directory.
-    /// Falls back to `~/Documents/Magenta/magenta-rt-v3/resources` (honoring
-    /// `MAGENTA_HOME`), then legacy `magenta-rt-v2/resources` if present on disk.
+    /// Walk up from the model file looking for a sibling `resources/` directory
+    /// that actually contains the required MRT2 assets (`musiccoca/` +
+    /// `spectrostream/decoder.safetensors`). Falls back to
+    /// `~/Documents/Magenta/magenta-rt-v3/resources` (honoring `MAGENTA_HOME`),
+    /// then legacy `magenta-rt-v2/resources` if present on disk.
     nonisolated static func resolveResourcesDir(for modelURL: URL) -> String {
         let fm = FileManager.default
         var dir = modelURL.deletingLastPathComponent()
         for _ in 0 ..< 5 {
-            let candidate = dir.appendingPathComponent("resources")
-            if fm.fileExists(atPath: candidate.path) { return candidate.path }
+            if ModelDownloader.checkResourcesExist(in: dir) {
+                return dir.appendingPathComponent("resources").path
+            }
             let parent = dir.deletingLastPathComponent()
             if parent == dir { break }
             dir = parent
         }
-        let v3Resources = ModelDownloader.magentaHome.appendingPathComponent("resources").path
-        if fm.fileExists(atPath: v3Resources) { return v3Resources }
-        let v2Resources = ModelDownloader.legacyV2Home.appendingPathComponent("resources").path
-        if fm.fileExists(atPath: v2Resources) { return v2Resources }
-        return v3Resources
+        if ModelDownloader.checkResourcesExist(in: ModelDownloader.magentaHome) {
+            return ModelDownloader.magentaHome.appendingPathComponent("resources").path
+        }
+        if ModelDownloader.checkResourcesExist(in: ModelDownloader.legacyV2Home) {
+            return ModelDownloader.legacyV2Home.appendingPathComponent("resources").path
+        }
+        // Fallback: accept a sibling `resources/` dir even if partial so error
+        // messages point at the expected directory.
+        var fallbackDir = modelURL.deletingLastPathComponent()
+        for _ in 0 ..< 5 {
+            let candidate = fallbackDir.appendingPathComponent("resources")
+            if fm.fileExists(atPath: candidate.path) { return candidate.path }
+            let parent = fallbackDir.deletingLastPathComponent()
+            if parent == fallbackDir { break }
+            fallbackDir = parent
+        }
+        return ModelDownloader.magentaHome.appendingPathComponent("resources").path
     }
 
     func loadModel(at path: String) {
@@ -368,11 +384,14 @@ class PlayerManager: ObservableObject {
 
         let url = URL(fileURLWithPath: path)
         let name = url.lastPathComponent
+        isLoadingModel = true
+        isModelLoaded = false
         state.modelName = "Loading \(name)…"
 
         loadTask = Task { [weak self] in
             guard let self else { return }
             guard let engineHandle = await self.ensureEngineHandle() else {
+                self.isLoadingModel = false
                 self.state.modelName = "Not Loaded"
                 self.error = PlayerError.engineCreationFailed
                 return
@@ -400,6 +419,7 @@ class PlayerManager: ObservableObject {
             }.value
 
             guard self.loadGeneration == generation, !Task.isCancelled else { return }
+            self.isLoadingModel = false
 
             switch outcome {
             case .success(let metrics):
