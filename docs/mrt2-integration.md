@@ -24,10 +24,12 @@ magentart_load_model(ref, mlxfnPath)
 `spectrostream/`). Both are required; neither implies the other.
 
 ```
-~/Documents/Magenta/magenta-rt-v2/
-├── mrt2_small.mlxfn              ← from: mrt models download mrt2_small
-├── mrt2_small_state.safetensors
-└── resources/                    ← from: mrt models init  (shared, one-time)
+~/Documents/Magenta/magenta-rt-v3/   (legacy v2: magenta-rt-v2/)
+├── models/
+│   └── mrt2_small/
+│       ├── mrt2_small.mlxfn              ← from: mrt models download mrt2_small
+│       └── mrt2_small_state.safetensors
+└── resources/                            ← from: mrt models init  (shared, one-time)
     ├── musiccoca/
     └── spectrostream/
 ```
@@ -391,6 +393,8 @@ render thread is the standard design.
 
 In a future `.app` bundle deployment, the SpectroStream and MusicCoCa TFLite
 models will need to be bundled with the app or downloaded on first launch.
-Currently they live in `~/Documents/Magenta/magenta-rt-v2/resources/` (the
-`mrt models init` download path). When packaging for distribution, plan for
-either bundling these resources (large, ~500 MB) or an in-app download flow.
+Currently they live in `~/Documents/Magenta/magenta-rt-v3/resources/` (the
+`mrt models init` download path as of `magenta-realtime v3.0.0`, with automatic
+fallback to legacy `magenta-rt-v2/resources/`). Both the `swift-player` in-app
+**Download Model…** sheet (`ModelDownloader.swift`) and `make mrt-init` fetch
+these shared resources (~1.4 GB) automatically on first download.

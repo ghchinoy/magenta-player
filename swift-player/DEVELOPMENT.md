@@ -31,13 +31,14 @@ Data models representing:
 - Parameter values for the generation engine
 - Player state and configuration
 
-### 3. Manager Layer (`src/Managers.swift`)
+### 3. Manager Layer (`src/Managers.swift`, `src/ModelDownloader.swift`)
 Business logic including:
-- AudioEngineManager for AVAudioEngine integration
-- PlayerManager for player state and engine interaction
-- MIDIManager for CoreMIDI communication
+- `AudioEngineManager` for off-main-actor `AVAudioEngine` integration
+- `PlayerManager` for player state, async launch bootstrap, and engine interaction
+- `TelemetryStore`, `LevelTracker`, and `WaveformBuffer` for isolated, lock-free audio/metrics updates
+- `ModelDownloader` for direct HuggingFace model & resource downloads (`google/magenta-realtime-2`, tag `mrt2-2.1.0`)
 
-### 4. Main View (`src/PlayerView.swift`)
+### 4. Main View (`src/Views/PlayerView.swift`)
 Entry point and integration point that connects all layers
 
 ## How It Works
