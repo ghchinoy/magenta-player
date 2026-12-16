@@ -1,6 +1,8 @@
 # Magenta Players Monorepo
 
-Native macOS (Apple Silicon) desktop and command-line players for [Magenta RealTime 2 (MRT2)](https://magenta.withgoogle.com/mrt2), built around a single shared C++/MLX static inference core (`magentart::core::RealtimeRunner`).
+Native macOS (Apple Silicon) desktop and command-line players for [Magenta RealTime 2 (MRT2)](https://magenta.withgoogle.com/mrt2), built around a single shared C++/MLX static inference core (`magentart::core::RealtimeRunner`, linked against upstream `magenta-realtime v3.0.0`).
+
+> **Note on Magenta RT3 (A2A):** Both players use upstream `v3.0.0` for MRT2 text/MIDI synthesis (unlocking MLX `0.32.1` and TFLite XNNPACK 10–150× faster prompt encoding). Native MRT3 audio-to-audio accompaniment (`mrt3_base`) is tracked separately for when upstream extracts A2A inference into `magentart::core`.
 
 <img width="959" height="849" alt="Magenta Swift Player native macOS interface showing style prompt, guidance sliders, stereo waveform, and real-time performance metrics" src="https://github.com/user-attachments/assets/ce5d32cd-9056-4e72-96db-af1a4c332c6a" />
 
@@ -86,6 +88,8 @@ make test                 # Run both Swift (swift test) and Rust (cargo test) un
 make -C rust-player lint  # cargo fmt --check + cargo clippy --all-targets -- -D warnings
 make install              # Build and install /Applications/MagentaPlayer.app
 ```
+
+**Distribution:** Binaries are currently source-built (no pre-built GitHub Releases yet); run `make install` to install `/Applications/MagentaPlayer.app`, and see [`CHANGELOG.md`](CHANGELOG.md) for release notes and upgrade guidance.
 
 **Environment overrides:**
 - `MRT2_BUILD_DIR` — path to shared C++ artifacts (default: `<repo>/mrt2-build`)
