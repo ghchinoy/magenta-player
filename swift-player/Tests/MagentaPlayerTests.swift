@@ -97,4 +97,18 @@ final class PlayerManagerTests: XCTestCase {
         XCTAssertEqual(metrics.bufferAvailable, 4096)
         XCTAssertEqual(metrics.droppedFrames, 2)
     }
+
+    func testResolveResourcesDirPrefersSiblingResourcesOverDefaults() throws {
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("magenta-player-test-\(UUID().uuidString)")
+        let resources = tmp.appendingPathComponent("resources")
+        let modelDir = tmp.appendingPathComponent("models/mrt2_small")
+        try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: modelDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let modelURL = modelDir.appendingPathComponent("mrt2_small.mlxfn")
+        let resolved = PlayerManager.resolveResourcesDir(for: modelURL)
+        XCTAssertEqual(resolved, resources.path)
+    }
 }

@@ -17,7 +17,7 @@ mod ffi;
 mod tui;
 
 use crate::cli::{Cli, Commands, PlayArgs};
-use crate::config::{expand_tilde, find_resources_near_model, load_config, AppConfig};
+use crate::config::{expand_tilde, load_config, resolve_resources_path, AppConfig};
 use crate::ffi::ffi::create_runner;
 use clap::Parser;
 use std::sync::Arc;
@@ -61,20 +61,14 @@ fn new_spinner(msg: impl Into<String>) -> indicatif::ProgressBar {
 fn run_player(config: AppConfig, args: PlayArgs) {
     // Merge logic: CLI arguments override XDG config file defaults
     let model_path = args.model.map(|p| p.to_string_lossy().to_string()).or(config.model);
-    let mut resources_path = expand_tilde(&args.resources.unwrap_or(config.resources));
-    // If the configured/default resources path doesn't actually exist, try to
-    // auto-derive it from the model's location before giving up -- helps
-    // anyone whose models live somewhere other than the standard
-    // magenta-rt-v2/ layout without requiring them to configure --resources
-    // by hand. Only used as a fallback: an explicitly-set path that exists
-    // always wins.
-    if !std::path::Path::new(&resources_path).is_dir() {
-        if let Some(ref model) = model_path {
-            if let Some(found) = find_resources_near_model(&expand_tilde(model)) {
-                println!("[INFO] Configured resources path not found ({}); auto-derived from model location: {}", resources_path, found);
-                resources_path = found;
-            }
-        }
+    let configured_resources = args.resources.unwrap_or(config.resources);
+    let expanded_configured = expand_tilde(&configured_resources);
+    let resources_path = resolve_resources_path(&configured_resources, model_path.as_deref());
+    if resources_path != expanded_configured {
+        println!(
+            "[INFO] Configured resources path not found ({}); resolved automatically to: {}",
+            expanded_configured, resources_path
+        );
     }
     let prompt = args.prompt.unwrap_or(config.prompt);
     let temperature = args.temperature.unwrap_or(config.temperature);
@@ -150,7 +144,7 @@ fn run_player(config: AppConfig, args: PlayArgs) {
     } else {
         eprintln!("❌ Error: Failed to load MusicCoCa assets from {}", resources_path);
         eprintln!("         Prompts will NOT take effect; the engine will stay on its default tokens.");
-        eprintln!("         Check --resources / `config set resources <path>` points at magenta-rt-v2/resources.");
+        eprintln!("         Check --resources / `config set resources <path>` points at magenta-rt-v3/resources.");
     }
 
     // 3. Set the initial generation parameters FIRST so they are ready on startup:

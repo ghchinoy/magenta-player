@@ -16,8 +16,8 @@ When launching the player with no arguments (simply running `./target/release/ma
 
 ### Standard `config.toml` Format:
 ```toml
-model = "/Users/username/Documents/Magenta/magenta-rt-v2/models/mrt2_small/mrt2_small.mlxfn"
-resources = "~/Documents/Magenta/magenta-rt-v2/resources"
+model = "/Users/username/Documents/Magenta/magenta-rt-v3/models/mrt2_small/mrt2_small.mlxfn"
+resources = "~/Documents/Magenta/magenta-rt-v3/resources"
 prompt = "ambient lofi chords with acoustic guitar"
 temperature = 1.3
 topk = 40
@@ -27,7 +27,7 @@ cfg_notes = 5.0    # CFG weight for MIDI note conditioning -- see note below, cu
 cfg_drums = 1.0    # CFG weight for drum conditioning (try 0.0 with drumless=false for softer drums)
 drumless = false   # Suppress drums entirely, independent of the style prompt
 volume_db = 0.0    # Output gain in dB (0.0 = unity gain)
-output_dir = "~/Documents/Magenta/magenta-rt-v2/recordings"  # Default folder for --record clips
+output_dir = "~/Documents/Magenta/magenta-rt-v3/recordings"  # Default folder for --record clips
 ```
 
 > Config files are forward-compatible: if a future version adds a new field, an older
@@ -91,7 +91,7 @@ Launches real-time audio streaming.
 Passing `--record` captures a fixed-length clip and **exits automatically** once saved —
 it's a one-shot "give me a WAV to listen to / share" utility, not a background-recording mode.
 
-- **Default folder**: `~/Documents/Magenta/magenta-rt-v2/recordings/` (config key `output_dir`,
+- **Default folder**: `~/Documents/Magenta/magenta-rt-v3/recordings/` (config key `output_dir`,
   override per-run with `--output-dir <PATH>`; the folder is created automatically if missing).
 - **Default filename**: timestamped, e.g. `recording-20260702-181046.wav` (`recording-YYYYMMDD-HHMMSS.wav`),
   so repeated captures never collide or overwrite each other.
@@ -166,7 +166,7 @@ To test the player, first ensure you have downloaded the MRT2 model sizes using 
 This model is highly responsive, lightweight, and runs comfortably on all Apple Silicon chips (including base MacBooks and Airs). 
 ```bash
 ./target/release/magenta-rust-player play \
-  --model ~/Documents/Magenta/magenta-rt-v2/models/mrt2_small/mrt2_small.mlxfn \
+  --model ~/Documents/Magenta/magenta-rt-v3/models/mrt2_small/mrt2_small.mlxfn \
   --prompt "ambient lofi chords with acoustic guitar" \
   --temperature 1.3
 ```
@@ -178,7 +178,7 @@ This model is highly responsive, lightweight, and runs comfortably on all Apple 
 For high-fidelity continuations with a full frequency spectrum and clean sound (removing the smaller model's vocoder warble), load the 2.4B base model:
 ```bash
 ./target/release/magenta-rust-player play \
-  --model ~/Documents/Magenta/magenta-rt-v2/models/mrt2_base/mrt2_base.mlxfn \
+  --model ~/Documents/Magenta/magenta-rt-v3/models/mrt2_base/mrt2_base.mlxfn \
   --prompt "smooth electric piano chords, rhodes, 90s jazz vibes, clean" \
   --temperature 1.2
 ```

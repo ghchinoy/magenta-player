@@ -332,9 +332,14 @@ class PlayerManager: ObservableObject {
 
     // MARK: - Load model
 
+    /// Suffixed with `_mlx321` because `.mlxfn` exports are tied to the MLX
+    /// version that produced them (magenta-realtime v3.0.0 uses MLX 0.32.1).
+    private static let lastModelKey = "LastLoadedModelPath_mlx321"
+
     /// Walk up from the model file looking for a sibling `resources/` directory.
-    /// Falls back to the standard `mrt models init` download location.
-    nonisolated private static func resolveResourcesDir(for modelURL: URL) -> String {
+    /// Falls back to `~/Documents/Magenta/magenta-rt-v3/resources` (honoring
+    /// `MAGENTA_HOME`), then legacy `magenta-rt-v2/resources` if present on disk.
+    nonisolated static func resolveResourcesDir(for modelURL: URL) -> String {
         let fm = FileManager.default
         var dir = modelURL.deletingLastPathComponent()
         for _ in 0 ..< 5 {
@@ -344,9 +349,11 @@ class PlayerManager: ObservableObject {
             if parent == dir { break }
             dir = parent
         }
-        return fm.homeDirectoryForCurrentUser
-            .appendingPathComponent("Documents/Magenta/magenta-rt-v2/resources")
-            .path
+        let v3Resources = ModelDownloader.magentaHome.appendingPathComponent("resources").path
+        if fm.fileExists(atPath: v3Resources) { return v3Resources }
+        let v2Resources = ModelDownloader.legacyV2Home.appendingPathComponent("resources").path
+        if fm.fileExists(atPath: v2Resources) { return v2Resources }
+        return v3Resources
     }
 
     func loadModel(at path: String) {
@@ -403,14 +410,14 @@ class PlayerManager: ObservableObject {
                 // load_model() auto-starts the inference thread; stop so engine
                 // state matches UI state until the user presses Play.
                 self.stop()
-                UserDefaults.standard.set(path, forKey: "LastLoadedModelPath")
+                UserDefaults.standard.set(path, forKey: Self.lastModelKey)
 
             case .failure(let loadError):
                 self.state.modelName = "Not Loaded"
                 self.isModelLoaded = false
                 self.error = loadError
                 if case .modelLoadFailed = loadError {
-                    UserDefaults.standard.removeObject(forKey: "LastLoadedModelPath")
+                    UserDefaults.standard.removeObject(forKey: Self.lastModelKey)
                 }
             }
         }
@@ -418,8 +425,9 @@ class PlayerManager: ObservableObject {
 
     /// Restore the last-loaded model path if it exists and is still valid on disk.
     func restoreLastModel() async {
+        let key = Self.lastModelKey
         let savedPath: String? = await Task.detached(priority: .utility) {
-            guard let path = UserDefaults.standard.string(forKey: "LastLoadedModelPath"),
+            guard let path = UserDefaults.standard.string(forKey: key),
                   FileManager.default.fileExists(atPath: path) else { return nil }
             return path
         }.value

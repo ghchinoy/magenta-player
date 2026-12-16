@@ -31,7 +31,7 @@ Native macOS (Apple Silicon) desktop and command-line players for [Magenta RealT
 git clone https://github.com/ghchinoy/magenta-player.git
 cd magenta-player
 
-# 2. Set up Python/MLX env, clone magenta-realtime, and build libmagentart_all.a
+# 2. Set up Python/MLX env, clone magenta-realtime (v3.0.0, MLX 0.32.1 + XNNPACK), and build libmagentart_all.a
 make setup
 make build-mrt2
 
@@ -42,7 +42,7 @@ make mrt-init
 make mrt-download MODEL=mrt2_small
 ```
 
-Shared resources download to `~/Documents/Magenta/magenta-rt-v2/resources/`, and models download to `~/Documents/Magenta/magenta-rt-v2/models/<model>/<model>.mlxfn`. (In the Swift app, you can also skip steps 3–4 and use **File → Download Model…** `⇧⌘D`.)
+Shared resources download to `~/Documents/Magenta/magenta-rt-v3/resources/`, and models download to `~/Documents/Magenta/magenta-rt-v3/models/<model>/<model>.mlxfn` (existing `magenta-rt-v2/resources` are detected automatically as a fallback; `.mlxfn` models must match MLX `0.32.1` from the `mrt2-2.1.0` tag). (In the Swift app, you can also skip steps 3–4 and use **File → Download Model…** `⇧⌘D`.)
 
 ### Available Models
 
@@ -69,7 +69,7 @@ make build-rust
 
 # Launch interactive playback with the TUI dashboard
 ./rust-player/target/release/magenta-rust-player play \
-  --model ~/Documents/Magenta/magenta-rt-v2/models/mrt2_small/mrt2_small.mlxfn \
+  --model ~/Documents/Magenta/magenta-rt-v3/models/mrt2_small/mrt2_small.mlxfn \
   --prompt "ambient lofi chords with acoustic guitar"
 
 # Or capture a 10-second 48 kHz stereo WAV clip and exit
@@ -90,6 +90,8 @@ make install              # Build and install /Applications/MagentaPlayer.app
 **Environment overrides:**
 - `MRT2_BUILD_DIR` — path to shared C++ artifacts (default: `<repo>/mrt2-build`)
 - `MAGENTA_REALTIME_DIR` — path to an existing `magenta-realtime` checkout (skips cloning)
+- `MRT_REF` — upstream `magenta-realtime` git tag/ref to build (default: `v3.0.0`)
+- `MAGENTA_HOME` — override the default `~/Documents/Magenta/magenta-rt-v3` data folder
 
 > **Troubleshooting:** If you hear clicks or pitch drift on 44.1 kHz Bluetooth/AirPlay devices, `rust-player` automatically applies a lock-free linear resampler; for pristine native-rate playback, set your output device to **48,000 Hz** in macOS Audio MIDI Setup.
 

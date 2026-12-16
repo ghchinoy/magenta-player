@@ -68,15 +68,16 @@ from the **repo root** — no venv activation needed, `uv` handles everything.
 make mrt-init
 ```
 Downloads `musiccoca/` and `spectrostream/` into
-`~/Documents/Magenta/magenta-rt-v2/resources/`. Shared across all model sizes;
-only needs to be done once.
+`~/Documents/Magenta/magenta-rt-v3/resources/`. Shared across all model sizes;
+only needs to be done once. (Existing `magenta-rt-v2/resources/` folders are
+detected automatically as a fallback.)
 
 **Step B — model weights:**
 ```bash
 make mrt-download MODEL=mrt2_small    # 230M — real-time on any Apple Silicon
 make mrt-download MODEL=mrt2_base     # 2.4B — real-time on M2 Max / M3 Pro / M4 Pro+
 ```
-Downloads the exported `.mlxfn` model to `~/Documents/Magenta/magenta-rt-v2/models/<model>/<model>.mlxfn`.
+Downloads the exported MLX `0.32.1` `.mlxfn` model to `~/Documents/Magenta/magenta-rt-v3/models/<model>/<model>.mlxfn`.
 Point the **Load Model…** file picker (`Cmd+O`) at the `.mlxfn` file (or its parent model folder).
 
 **Available models:**

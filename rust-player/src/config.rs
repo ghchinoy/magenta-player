@@ -39,7 +39,7 @@ impl Default for AppConfig {
     fn default() -> Self {
         Self {
             model: None,
-            resources: "~/Documents/Magenta/magenta-rt-v2/resources".to_string(),
+            resources: "~/Documents/Magenta/magenta-rt-v3/resources".to_string(),
             prompt: "ambient lofi chords with acoustic guitar".to_string(),
             temperature: 1.3,
             topk: 40,
@@ -50,7 +50,7 @@ impl Default for AppConfig {
             cfg_drums: 1.0,
             drumless: false,
             volume_db: 0.0,
-            output_dir: "~/Documents/Magenta/magenta-rt-v2/recordings".to_string(),
+            output_dir: "~/Documents/Magenta/magenta-rt-v3/recordings".to_string(),
         }
     }
 }
@@ -141,6 +141,41 @@ pub fn find_resources_near_model(model_path: &str) -> Option<String> {
     }
 }
 
+/// Resolves the effective resources directory:
+/// 1. Explicit configured path if it exists on disk.
+/// 2. Sibling `resources/` walked up from `model_path` (if provided).
+/// 3. Standard `magenta-rt-v3/resources` (honoring `MAGENTA_HOME` if set).
+/// 4. Legacy `magenta-rt-v2/resources` fallback if present on disk.
+pub fn resolve_resources_path(configured: &str, model_path: Option<&str>) -> String {
+    let expanded = expand_tilde(configured);
+    if std::path::Path::new(&expanded).is_dir() {
+        return expanded;
+    }
+    if let Some(model) = model_path {
+        if let Some(found) = find_resources_near_model(&expand_tilde(model)) {
+            return found;
+        }
+    }
+    if let Ok(home_override) = std::env::var("MAGENTA_HOME") {
+        if !home_override.is_empty() {
+            let candidate = std::path::Path::new(&home_override).join("resources");
+            if candidate.is_dir() {
+                return candidate.to_string_lossy().to_string();
+            }
+        }
+    }
+    for rel in [
+        "~/Documents/Magenta/magenta-rt-v3/resources",
+        "~/Documents/Magenta/magenta-rt-v2/resources",
+    ] {
+        let candidate = expand_tilde(rel);
+        if std::path::Path::new(&candidate).is_dir() {
+            return candidate;
+        }
+    }
+    expanded
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,6 +225,28 @@ mod tests {
         let reloaded = load_config_from_path(&cfg_path);
         assert_eq!(reloaded.prompt, "warm Rhodes piano");
         assert!((reloaded.volume_db - (-4.5)).abs() < 1e-6);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn resolve_resources_path_falls_back_to_model_sibling() {
+        let tmp = std::env::temp_dir().join(format!(
+            "magenta-rust-res-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let resources = tmp.join("resources");
+        let model_dir = tmp.join("models/mrt2_small");
+        std::fs::create_dir_all(&resources).unwrap();
+        std::fs::create_dir_all(&model_dir).unwrap();
+        let model_file = model_dir.join("mrt2_small.mlxfn");
+
+        let resolved = resolve_resources_path(
+            "/nonexistent/magenta/resources",
+            Some(model_file.to_str().unwrap()),
+        );
+        assert_eq!(resolved, resources.to_string_lossy());
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

@@ -38,8 +38,8 @@ make build-mrt2
 
 | Target | Description |
 | :--- | :--- |
-| `make setup` | Creates a Python 3.12 venv at `mrt2-build/.venv`, clones `magenta-realtime` into `mrt2-build/magenta-realtime/`, and installs the `magenta_rt[mlx]` Python package (provides the `mrt` CLI for model downloads). |
-| `make build-mrt2` | Runs `cmake` + `cmake --build` targeting `magentart_core`, merges transitive static deps into `libmagentart_all.a`, and copies `libmagentart_core.a` + public headers into this directory. Uses `cmake -S/-B` syntax — safe to call from any working directory. |
+| `make setup` | Creates a Python 3.12 venv at `mrt2-build/.venv`, clones `magenta-realtime` pinned to `MRT_REF` (default `v3.0.0`, MLX `0.32.1` + XNNPACK) into `mrt2-build/magenta-realtime/`, and installs the `magenta_rt[mlx]` Python package (provides the `mrt` CLI for model downloads). |
+| `make build-mrt2` | Runs `cmake` + `cmake --build --target hello_mrt2`, merges all transitive static deps (MLX, TFLite + XNNPACK, SentencePiece, Abseil, ruy) into `libmagentart_all.a`, and copies `libmagentart_core.a` + public headers into this directory. Uses `cmake -S/-B` syntax — safe to call from any working directory. |
 | `make clean` | Removes the cloned source, compiled library, copied headers, and `.venv`. |
 | `make help` | Prints target list and resolved output paths. |
 

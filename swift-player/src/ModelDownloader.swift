@@ -42,6 +42,8 @@ final class ModelDownloader: NSObject, ObservableObject {
     var onComplete: ((String) -> Void)?
 
     private let repo = "google/magenta-realtime-2"
+    /// Pin to the MLX 0.32.1 export tag (matches magenta-realtime v3.0.0).
+    private let revision = "mrt2-2.1.0"
     private var queue: [HFFile] = []
     private var completedBytes: Int64 = 0
     private var totalBytes: Int64 = 0
@@ -66,13 +68,21 @@ final class ModelDownloader: NSObject, ObservableObject {
     private nonisolated(unsafe) var pendingFileSize: Int64 = 0
     private nonisolated(unsafe) var lastProgressUpdateTime: CFAbsoluteTime = 0
 
-    nonisolated static let magentaHome = FileManager.default.homeDirectoryForCurrentUser
+    nonisolated static var magentaHome: URL {
+        if let env = ProcessInfo.processInfo.environment["MAGENTA_HOME"], !env.isEmpty {
+            return URL(fileURLWithPath: env)
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Documents/Magenta/magenta-rt-v3")
+    }
+
+    nonisolated static let legacyV2Home = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Documents/Magenta/magenta-rt-v2")
 
     // MARK: - Existence checks
 
-    nonisolated static func checkResourcesExist() -> Bool {
-        let base = magentaHome.appendingPathComponent("resources")
+    nonisolated static func checkResourcesExist(in baseDir: URL = magentaHome) -> Bool {
+        let base = baseDir.appendingPathComponent("resources")
         return FileManager.default.fileExists(
             atPath: base.appendingPathComponent("musiccoca/music_encoder.tflite").path)
             && FileManager.default.fileExists(
@@ -85,7 +95,8 @@ final class ModelDownloader: NSObject, ObservableObject {
     }
 
     func resourcesExist() -> Bool {
-        Self.checkResourcesExist()
+        Self.checkResourcesExist(in: Self.magentaHome)
+            || Self.checkResourcesExist(in: Self.legacyV2Home)
     }
 
     func modelExists(_ name: String) -> Bool {
@@ -94,7 +105,8 @@ final class ModelDownloader: NSObject, ObservableObject {
 
     func refreshLocalStatus(modelIds: [String] = ["mrt2_small", "mrt2_base"]) async {
         let (resources, models) = await Task.detached(priority: .utility) { () -> (Bool, Set<String>) in
-            let res = Self.checkResourcesExist()
+            let res = Self.checkResourcesExist(in: Self.magentaHome)
+                || Self.checkResourcesExist(in: Self.legacyV2Home)
             var present = Set<String>()
             for id in modelIds where Self.checkModelExists(id) {
                 present.insert(id)
@@ -112,7 +124,7 @@ final class ModelDownloader: NSObject, ObservableObject {
     // MARK: - Listing
 
     private nonisolated func listFiles(path: String) async throws -> [HFFile] {
-        let url = URL(string: "https://huggingface.co/api/models/\(repo)/tree/main/\(path)")!
+        let url = URL(string: "https://huggingface.co/api/models/\(repo)/tree/\(revision)/\(path)")!
         let (data, response) = try await URLSession.shared.data(from: url)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             throw NSError(domain: "ModelDownloader", code: 1, userInfo: [
@@ -139,7 +151,10 @@ final class ModelDownloader: NSObject, ObservableObject {
         Task {
             do {
                 var files: [HFFile] = []
-                let hasRes = await Task.detached(priority: .utility) { Self.checkResourcesExist() }.value
+                let hasRes = await Task.detached(priority: .utility) {
+                    Self.checkResourcesExist(in: Self.magentaHome)
+                        || Self.checkResourcesExist(in: Self.legacyV2Home)
+                }.value
                 if !hasRes {
                     async let musiccoca     = listFiles(path: "resources/musiccoca")
                     async let spectrostream = listFiles(path: "resources/spectrostream")
@@ -194,7 +209,7 @@ final class ModelDownloader: NSObject, ObservableObject {
         pendingFileSize    = file.size
         stateLock.unlock()
 
-        let url = URL(string: "https://huggingface.co/\(repo)/resolve/main/\(file.path)")!
+        let url = URL(string: "https://huggingface.co/\(repo)/resolve/\(revision)/\(file.path)")!
         session.downloadTask(with: url).resume()
     }
 }

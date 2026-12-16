@@ -74,7 +74,7 @@ run: build
 	@echo "=== Running Rust player CLI ==="
 	./target/release/magenta-rust-player play \
 		--prompt "ambient lofi chords with acoustic guitar" \
-		--resources ~/Documents/Magenta/magenta-rt-v2/resources
+		--resources ~/Documents/Magenta/magenta-rt-v3/resources
 
 # Clean build artifacts (preserves tracked Cargo.lock)
 clean:

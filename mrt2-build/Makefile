@@ -29,6 +29,7 @@ SELF_DIR := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 # Source: magenta-realtime is cloned inside mrt2-build/ (git-ignored)
 MAGENTA_REALTIME_DIR ?= $(SELF_DIR)/magenta-realtime
 GITHUB_REPO          ?= https://github.com/magenta/magenta-realtime.git
+MRT_REF              ?= v3.0.0
 
 # CMake build directory (inside the cloned source tree)
 CMAKE_BUILD_DIR := $(MAGENTA_REALTIME_DIR)/build
@@ -98,15 +99,21 @@ setup:
 		exit 1; \
 	fi
 	@if [ ! -d "$(MAGENTA_REALTIME_DIR)" ]; then \
-		echo "Cloning magenta-realtime into $(MAGENTA_REALTIME_DIR)..."; \
+		echo "Cloning magenta-realtime ($(MRT_REF)) into $(MAGENTA_REALTIME_DIR)..."; \
 		git clone --recursive "$(GITHUB_REPO)" "$(MAGENTA_REALTIME_DIR)"; \
+		git -C "$(MAGENTA_REALTIME_DIR)" checkout "$(MRT_REF)"; \
 	else \
 		echo "magenta-realtime already present at $(MAGENTA_REALTIME_DIR)."; \
+		if [ -z "$(MRT_NO_CHECKOUT)" ]; then \
+			echo "Ensuring upstream ref $(MRT_REF)..."; \
+			git -C "$(MAGENTA_REALTIME_DIR)" fetch --tags origin >/dev/null 2>&1 || true; \
+			git -C "$(MAGENTA_REALTIME_DIR)" checkout "$(MRT_REF)"; \
+		fi; \
 	fi
 	@echo "Installing Python/MLX dependencies..."
 	@uv pip install --python "$(PYTHON_VENV)/bin/python" \
 		-e "$(MAGENTA_REALTIME_DIR)[mlx]"
-	@echo "Setup complete."
+	@echo "Setup complete (ref: $(MRT_REF))."
 
 # --------------------------------------------------------------------------- #
 # build-mrt2                                                                    #
@@ -120,14 +127,18 @@ build-mrt2: setup
 		echo "       Run 'make setup' first."; \
 		exit 1; \
 	fi
+	@if ! xcrun -sdk macosx metal --version >/dev/null 2>&1; then \
+		echo "ERROR: Apple Metal Toolchain is missing (required to compile MLX kernels)."; \
+		echo "       Install it with:  xcodebuild -downloadComponent MetalToolchain"; \
+		exit 1; \
+	fi
 	cmake -S "$(MAGENTA_REALTIME_DIR)" \
 	      -B "$(CMAKE_BUILD_DIR)" \
-	      -DMAGENTART_BUILD_EXAMPLES=ON \
 	      -DMAGENTART_BUILD_TESTS=OFF \
 	      -DCMAKE_BUILD_TYPE=Release \
 	      -DCMAKE_POLICY_VERSION_MINIMUM=3.5
 	cmake --build "$(CMAKE_BUILD_DIR)" \
-	      --target magentart_core \
+	      --target hello_mrt2 \
 	      --parallel $(NPROC)
 	@echo "Copying headers to $(OUT_INCLUDE_DIR)/magentart/ ..."
 	@mkdir -p \
@@ -151,21 +162,23 @@ build-mrt2: setup
 		exit 1; \
 	fi
 	@echo "Merging transitive dependencies into libmagentart_all.a ..."
-	@# Extract all .a paths from the cmake standalone link.txt and merge with libtool.
-	@# This produces a single fat archive that SPM can link without needing to enumerate
-	@# every transitive dep (TFLite, MLX, SentencePiece, abseil, ruy, …) in Package.swift.
-	@LINK_TXT="$(CMAKE_BUILD_DIR)/examples/mrt2/standalone/CMakeFiles/mrt2_standalone.dir/link.txt"; \
+	@# Extract all .a paths from hello_mrt2's link.txt (which links magentart::core
+	@# and all transitive deps: MLX, TFLite + XNNPACK, SentencePiece, abseil, ruy, …)
+	@# and merge with libtool into a single fat archive for SwiftPM & Cargo.
+	@LINK_TXT="$(CMAKE_BUILD_DIR)/examples/hello_mrt2/CMakeFiles/hello_mrt2.dir/link.txt"; \
 	if [ -f "$$LINK_TXT" ]; then \
 		TMP_LIBS="$$(mktemp)"; \
-		grep -oE '\.\./\.\./\.\./[^ ]+\.a' "$$LINK_TXT" \
-			| sed "s|../../../|$(CMAKE_BUILD_DIR)/|g" \
+		tr ' ' '\n' < "$$LINK_TXT" \
+			| grep '\.a$$' \
+			| sed "s|^\.\./\.\./|$(CMAKE_BUILD_DIR)/|g" \
+			| awk '!seen[$$0]++' \
 			> "$$TMP_LIBS"; \
 		xargs libtool -static -o "$(OUT_LIB_DIR)/libmagentart_all.a" < "$$TMP_LIBS"; \
 		rm -f "$$TMP_LIBS"; \
 		echo "  merged  : $(OUT_LIB_DIR)/libmagentart_all.a ($$(du -sh $(OUT_LIB_DIR)/libmagentart_all.a | cut -f1))"; \
 	else \
-		echo "WARNING: link.txt not found — libmagentart_all.a not created."; \
-		echo "         Run with MAGENTART_BUILD_EXAMPLES=ON to generate it."; \
+		echo "ERROR: $$LINK_TXT not found — libmagentart_all.a not created."; \
+		exit 1; \
 	fi
 	@echo ""
 	@echo "Build complete:"
@@ -186,7 +199,7 @@ mrt-init: setup
 	@echo "=== Downloading shared codec assets (musiccoca, spectrostream) ==="
 	$(MRT) models init
 	@echo ""
-	@echo "Assets written to ~/Documents/Magenta/magenta-rt-v2/resources/"
+	@echo "Assets written to ~/Documents/Magenta/magenta-rt-v3/resources/"
 
 mrt-download: setup
 	@if [ -z "$(MODEL)" ]; then \
