@@ -24,7 +24,7 @@
 #   clean-rust    — Remove only Rust build artifacts
 #   help          — Show this message
 
-.PHONY: help setup build-mrt2 build-swift run-swift build-rust test test-swift test-rust all \
+.PHONY: help setup build-mrt2 ensure-mrt2 build-swift run-swift build-rust test test-swift test-rust all \
         mrt-init mrt-download \
         install \
         clean clean-mrt2 clean-swift clean-rust
@@ -79,6 +79,13 @@ setup:
 build-mrt2: setup
 	$(MAKE) -C $(MRT2_DIR) build-mrt2
 
+# Only build the shared C++ core if the merged archive or headers are missing.
+# Run `make build-mrt2` explicitly to force a C++ rebuild.
+ensure-mrt2:
+	@if [ ! -f "$(MRT2_BUILD_DIR)/libmagentart_all.a" ] || [ ! -f "$(MRT2_BUILD_DIR)/include/magentart/realtime_runner.h" ]; then \
+		$(MAKE) build-mrt2; \
+	fi
+
 # --------------------------------------------------------------------------- #
 # Model management                                                              #
 # --------------------------------------------------------------------------- #
@@ -93,20 +100,20 @@ mrt-download:
 # Swift player                                                                  #
 # --------------------------------------------------------------------------- #
 
-build-swift: build-mrt2
+build-swift: ensure-mrt2
 	$(MAKE) -C $(SWIFT_DIR) build-swift
 
-run-swift:
+run-swift: ensure-mrt2
 	$(MAKE) -C $(SWIFT_DIR) run-swift
 
-install: build-swift
+install: ensure-mrt2
 	$(MAKE) -C $(SWIFT_DIR) install
 
 # --------------------------------------------------------------------------- #
 # Rust player                                                                   #
 # --------------------------------------------------------------------------- #
 
-build-rust: build-mrt2
+build-rust: ensure-mrt2
 	$(MAKE) -C $(RUST_DIR) build
 
 # --------------------------------------------------------------------------- #

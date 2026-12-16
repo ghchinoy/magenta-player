@@ -19,7 +19,7 @@
 # Override the shared library path (e.g. CI):
 #   make build-swift MRT2_BUILD_DIR=/path/to/mrt2-build
 
-.PHONY: help setup build-mrt2 build-swift run-swift install test all clean clean-legacy
+.PHONY: help setup build-mrt2 ensure-mrt2 build-swift run-swift install test all clean clean-legacy
 
 # --------------------------------------------------------------------------- #
 # Paths                                                                         #
@@ -82,6 +82,12 @@ build-mrt2:
 	@echo "=== Delegating C++ engine build to shared mrt2-build ==="
 	$(MAKE) -C "$(MRT2_BUILD_DIR)" build-mrt2
 
+# Only build the shared C++ core if libmagentart_all.a or headers are missing.
+ensure-mrt2:
+	@if [ ! -f "$(MRT2_BUILD_DIR)/libmagentart_all.a" ] || [ ! -f "$(MRT2_BUILD_DIR)/include/magentart/realtime_runner.h" ]; then \
+		$(MAKE) build-mrt2; \
+	fi
+
 # --------------------------------------------------------------------------- #
 # Swift player                                                                  #
 # --------------------------------------------------------------------------- #
@@ -89,7 +95,7 @@ build-mrt2:
 # build-swift compiles the Swift package then assembles a proper .app bundle.
 # Launching the bundle via `open` gives the app a Dock presence and routes
 # keyboard events correctly — plain executables from `swift run` do not.
-build-swift: build-mrt2
+build-swift: ensure-mrt2
 	@echo "=== Building Swift player (release) ==="
 	@if ! command -v swift >/dev/null 2>&1; then \
 		echo "ERROR: Swift compiler not found."; \
@@ -123,7 +129,7 @@ install: build-swift
 
 # run-swift builds incrementally (swift build, not swift run) then opens the
 # .app bundle so macOS routes keyboard events to it properly.
-run-swift: build-mrt2
+run-swift: ensure-mrt2
 	@echo "=== Building and launching MagentaPlayer.app ==="
 	@if ! command -v swift >/dev/null 2>&1; then \
 		echo "ERROR: Swift compiler not found."; \
