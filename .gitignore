@@ -10,3 +10,9 @@
 
 # Rust build artifacts
 rust-player/target/
+
+# Go Riff CLI build artifacts
+riff-cli/bin/
+
+# Local scratch / media experiments
+temp/
