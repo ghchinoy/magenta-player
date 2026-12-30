@@ -23,20 +23,30 @@ const (
 
 	// DefaultVertexLocation is the default Google Cloud region for Vertex AI.
 	DefaultVertexLocation = "global"
+
+	// DefaultAnalyzeBackend selects local-first Assistive Ear + Gemma 4 LoRA with automatic Gemini escalation.
+	DefaultAnalyzeBackend = "auto"
+
+	// DefaultEscalateThreshold is the calibrated confidence floor below which auto mode escalates to Gemini.
+	DefaultEscalateThreshold = 0.78
 )
 
 // Config holds resolved runtime settings across CLI flags, env vars, XDG config, and defaults.
 type Config struct {
-	ConfigFile     string `json:"config_file" mapstructure:"config_file"`
-	MRTBinary      string `json:"mrt_binary" mapstructure:"mrt_binary"`
-	MRTModel       string `json:"mrt_model" mapstructure:"mrt_model"`
-	AssetsDir      string `json:"assets_dir" mapstructure:"assets_dir"`
-	GenAIModel     string `json:"genai_model" mapstructure:"genai_model"`
-	GenAIBackend   string `json:"genai_backend" mapstructure:"genai_backend"`
-	VertexProject  string `json:"vertex_project" mapstructure:"vertex_project"`
-	VertexLocation string `json:"vertex_location" mapstructure:"vertex_location"`
-	JSONOutput     bool   `json:"json_output" mapstructure:"json"`
-	NoColor        bool   `json:"no_color" mapstructure:"no_color"`
+	ConfigFile         string  `json:"config_file" mapstructure:"config_file"`
+	MRTBinary          string  `json:"mrt_binary" mapstructure:"mrt_binary"`
+	MRTModel           string  `json:"mrt_model" mapstructure:"mrt_model"`
+	AssetsDir          string  `json:"assets_dir" mapstructure:"assets_dir"`
+	GenAIModel         string  `json:"genai_model" mapstructure:"genai_model"`
+	GenAIBackend       string  `json:"genai_backend" mapstructure:"genai_backend"`
+	VertexProject      string  `json:"vertex_project" mapstructure:"vertex_project"`
+	VertexLocation     string  `json:"vertex_location" mapstructure:"vertex_location"`
+	SpecializerDir     string  `json:"specializer_dir" mapstructure:"specializer_dir"`
+	SpecializerAdapter string  `json:"specializer_adapter" mapstructure:"specializer_adapter"`
+	AnalyzeBackend     string  `json:"analyze_backend" mapstructure:"analyze_backend"`
+	EscalateThreshold  float64 `json:"escalate_threshold" mapstructure:"escalate_threshold"`
+	JSONOutput         bool    `json:"json_output" mapstructure:"json"`
+	NoColor            bool    `json:"no_color" mapstructure:"no_color"`
 }
 
 // XDGConfigPath returns ~/.config/magenta-riff/config.yaml (honoring XDG_CONFIG_HOME).
@@ -81,12 +91,47 @@ func DetectMRTBinary() string {
 	return filepath.Join("mrt2-build", ".venv", "bin", "mrt")
 }
 
+// DetectSpecializerDir locates the sibling music-specializer repository for local-first inference.
+func DetectSpecializerDir() string {
+	candidates := []string{
+		filepath.Join("..", "music-specializer"),
+		filepath.Join("..", "..", "music-specializer"),
+	}
+	if homeDir, err := os.UserHomeDir(); err == nil {
+		candidates = append(candidates, filepath.Join(homeDir, "projects", "music-specializer"))
+	}
+	for _, candidate := range candidates {
+		absPath, err := filepath.Abs(candidate)
+		if err != nil {
+			continue
+		}
+		workerPath := filepath.Join(absPath, "workers", "transcribe_local.py")
+		if info, err := os.Stat(workerPath); err == nil && !info.IsDir() {
+			return absPath
+		}
+	}
+	return ""
+}
+
+// DetectSpecializerAdapter locates the promoted Path A 2-epoch MLX LoRA adapter directory.
+func DetectSpecializerAdapter(specializerDir string) string {
+	if strings.TrimSpace(specializerDir) == "" {
+		return ""
+	}
+	candidate := filepath.Join(specializerDir, ".run", "rung4_lora", "path_a_symbolic_2ep")
+	if info, err := os.Stat(filepath.Join(candidate, "adapters.safetensors")); err == nil && !info.IsDir() {
+		return candidate
+	}
+	return ""
+}
+
 // Load reads Viper configuration following Flag > Env > XDG Config File > Default precedence.
 func Load(v *viper.Viper, explicitConfigFile string) (*Config, error) {
 	v.SetEnvPrefix("MAGENTA_RIFF")
 	v.SetEnvKeyReplacer(strings.NewReplacer("-", "_", ".", "_"))
 	v.AutomaticEnv()
 
+	detectedSpecDir := DetectSpecializerDir()
 	v.SetDefault("mrt_binary", DetectMRTBinary())
 	v.SetDefault("mrt_model", DefaultMRTModel)
 	v.SetDefault("assets_dir", DefaultAssetsDir())
@@ -94,6 +139,10 @@ func Load(v *viper.Viper, explicitConfigFile string) (*Config, error) {
 	v.SetDefault("genai_backend", "auto")
 	v.SetDefault("vertex_project", os.Getenv("GOOGLE_CLOUD_PROJECT"))
 	v.SetDefault("vertex_location", firstNonEmpty(os.Getenv("GOOGLE_CLOUD_LOCATION"), DefaultVertexLocation))
+	v.SetDefault("specializer_dir", detectedSpecDir)
+	v.SetDefault("specializer_adapter", DetectSpecializerAdapter(detectedSpecDir))
+	v.SetDefault("analyze_backend", DefaultAnalyzeBackend)
+	v.SetDefault("escalate_threshold", DefaultEscalateThreshold)
 
 	cfgPath := explicitConfigFile
 	if cfgPath == "" {
@@ -113,19 +162,41 @@ func Load(v *viper.Viper, explicitConfigFile string) (*Config, error) {
 		}
 	}
 
+	specDir := v.GetString("specializer_dir")
+	specAdapter := v.GetString("specializer_adapter")
+	if specAdapter == "" && specDir != "" {
+		specAdapter = DetectSpecializerAdapter(specDir)
+	}
+
 	cfg := &Config{
-		ConfigFile:     cfgPath,
-		MRTBinary:      v.GetString("mrt_binary"),
-		MRTModel:       v.GetString("mrt_model"),
-		AssetsDir:      v.GetString("assets_dir"),
-		GenAIModel:     v.GetString("genai_model"),
-		GenAIBackend:   v.GetString("genai_backend"),
-		VertexProject:  v.GetString("vertex_project"),
-		VertexLocation: v.GetString("vertex_location"),
-		JSONOutput:     v.GetBool("json"),
-		NoColor:        v.GetBool("no_color") || os.Getenv("NO_COLOR") != "" || os.Getenv("MAGENTA_RIFF_NO_TUI") != "",
+		ConfigFile:         cfgPath,
+		MRTBinary:          v.GetString("mrt_binary"),
+		MRTModel:           v.GetString("mrt_model"),
+		AssetsDir:          v.GetString("assets_dir"),
+		GenAIModel:         v.GetString("genai_model"),
+		GenAIBackend:       v.GetString("genai_backend"),
+		VertexProject:      v.GetString("vertex_project"),
+		VertexLocation:     v.GetString("vertex_location"),
+		SpecializerDir:     specDir,
+		SpecializerAdapter: specAdapter,
+		AnalyzeBackend:     v.GetString("analyze_backend"),
+		EscalateThreshold:  v.GetFloat64("escalate_threshold"),
+		JSONOutput:         v.GetBool("json"),
+		NoColor:            v.GetBool("no_color") || os.Getenv("NO_COLOR") != "" || os.Getenv("MAGENTA_RIFF_NO_TUI") != "",
 	}
 	return cfg, nil
+}
+
+// ResolvedSpecializerPython returns the music-specializer venv Python executable if available.
+func (c *Config) ResolvedSpecializerPython() string {
+	if strings.TrimSpace(c.SpecializerDir) == "" {
+		return ""
+	}
+	candidate := filepath.Join(c.SpecializerDir, ".venv", "bin", "python")
+	if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+		return candidate
+	}
+	return ""
 }
 
 // ResolvedBackend determines whether to call Gemini Developer API or Vertex AI.

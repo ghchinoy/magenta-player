@@ -150,8 +150,38 @@ func runDoctorChecks() doctorReport {
 		checks = append(checks, doctorCheck{
 			Name:   "genai auth",
 			Status: "warn",
-			Detail: "no GEMINI_API_KEY or GOOGLE_CLOUD_PROJECT configured (required for 'analyze')",
+			Detail: "no GEMINI_API_KEY or GOOGLE_CLOUD_PROJECT configured (required for Gemini escalation)",
 			Hint:   "export GEMINI_API_KEY=<your-key>  # or export GOOGLE_CLOUD_PROJECT=<gcp-project>",
+		})
+	}
+
+	if pyBin := app.Config.ResolvedSpecializerPython(); pyBin != "" {
+		checks = append(checks, doctorCheck{
+			Name:   "music-specializer",
+			Status: "pass",
+			Detail: fmt.Sprintf("%s (%s)", app.Config.SpecializerDir, pyBin),
+		})
+	} else {
+		checks = append(checks, doctorCheck{
+			Name:   "music-specializer",
+			Status: "warn",
+			Detail: "local Assistive Ear + Gemma 4 repo/venv not detected (auto mode will use Gemini)",
+			Hint:   "export MAGENTA_RIFF_SPECIALIZER_DIR=~/projects/music-specializer",
+		})
+	}
+
+	if app.Config.SpecializerAdapter != "" {
+		checks = append(checks, doctorCheck{
+			Name:   "path-a lora adapter",
+			Status: "pass",
+			Detail: app.Config.SpecializerAdapter,
+		})
+	} else {
+		checks = append(checks, doctorCheck{
+			Name:   "path-a lora adapter",
+			Status: "warn",
+			Detail: "promoted Path A 2-epoch MLX LoRA adapter not found (falling back to base Gemma 4 / Ear)",
+			Hint:   "make -C ~/projects/music-specializer train-lora-a",
 		})
 	}
 

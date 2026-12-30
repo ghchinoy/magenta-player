@@ -2,17 +2,45 @@ package analyzer
 
 import "google.golang.org/genai"
 
-// RiffPlan is the structured musical analysis and accompaniment recommendation returned by Gemini.
+// RiffPlan is the structured musical analysis and accompaniment recommendation
+// returned by either the local Assistive Ear + Gemma 4 Path A LoRA or Gemini.
 type RiffPlan struct {
-	Summary       string         `json:"summary"`
-	TempoBPM      float64        `json:"tempo_bpm"`
-	Meter         string         `json:"meter"`
-	KeyOrMode     string         `json:"key_or_mode"`
-	Instruments   []string       `json:"instruments"`
-	OccupiedBands []string       `json:"occupied_bands"`
-	OpenBands     []string       `json:"open_bands"`
-	Sections      []SongSection  `json:"sections"`
-	Proposals     []RiffProposal `json:"proposals"`
+	Summary          string          `json:"summary"`
+	TempoBPM         float64         `json:"tempo_bpm"`
+	Meter            string          `json:"meter"`
+	KeyOrMode        string          `json:"key_or_mode"`
+	Instruments      []string        `json:"instruments"`
+	OccupiedBands    []string        `json:"occupied_bands"`
+	OpenBands        []string        `json:"open_bands"`
+	Sections         []SongSection   `json:"sections"`
+	Proposals        []RiffProposal  `json:"proposals"`
+	Backend          string          `json:"backend,omitempty"`
+	Confidence       float64         `json:"confidence,omitempty"`
+	Escalated        bool            `json:"escalated,omitempty"`
+	EscalationReason string          `json:"escalation_reason,omitempty"`
+	NeedsEscalation  bool            `json:"needs_escalation,omitempty"`
+	Symbolic         *SymbolicOutput `json:"symbolic,omitempty"`
+}
+
+// SymbolicOutput carries local Assistive Ear + Path A LoRA symbolic artifacts
+// (MRT2-playable .mid, ABC notation, MusicXML, and timing telemetry).
+type SymbolicOutput struct {
+	Tonic           string   `json:"tonic"`
+	Mode            string   `json:"mode"`
+	Chords          []string `json:"chords"`
+	NoteCount       int      `json:"note_count"`
+	ModelConfidence float64  `json:"model_confidence"`
+	ScaleAdherence  float64  `json:"scale_adherence"`
+	EarEngine       string   `json:"ear_engine"`
+	EarLatencyMS    float64  `json:"ear_latency_ms"`
+	LLMLatencyMS    float64  `json:"llm_latency_ms"`
+	TotalLatencyMS  float64  `json:"total_latency_ms"`
+	AdapterPath     string   `json:"adapter_path,omitempty"`
+	ABC             string   `json:"abc,omitempty"`
+	MIDIPath        string   `json:"midi_path,omitempty"`
+	ABCPath         string   `json:"abc_path,omitempty"`
+	MusicXMLPath    string   `json:"musicxml_path,omitempty"`
+	MRT2Command     string   `json:"mrt2_command,omitempty"`
 }
 
 // SongSection describes a timestamped structural section of the input track.

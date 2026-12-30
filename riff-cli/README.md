@@ -14,9 +14,14 @@ make build-riff
 # Bootstrap missing Magenta RT3 codec assets, mrt3_base weights, and XDG config
 ./riff-cli/bin/magenta-riff setup --yes
 
-# Analyze an input clip with Gemini (defaults to gemini-helium; also supports gemini-4-neon, gemini-4-hydrogen, gemini-4-carbon)
+# Transcribe locally with Assistive Ear + promoted Gemma 4 E4B Path A MLX LoRA
+# Exports MRT2-playable .mid, .abc, .musicxml, and MRT3 RiffPlan JSON (with auto Gemini escalation)
+./riff-cli/bin/magenta-riff transcribe hum.wav --out-dir ./out --json
+./rust-player/target/release/magenta-rust-player --midi ./out/hum.mid --prompt "warm modal accompaniment"
+
+# Analyze an input clip (defaults to --backend auto: local-first + Gemini confidence escalation)
 export GEMINI_API_KEY=...   # or export GOOGLE_CLOUD_PROJECT=... for Vertex AI ADC
-./riff-cli/bin/magenta-riff analyze input.wav --genai-model gemini-helium --limit 3 --out plan.json
+./riff-cli/bin/magenta-riff analyze input.wav --backend auto --genai-model gemini-helium --limit 3 --out plan.json
 
 # End-to-end single-stem or section-scheduled riff (warm worker + auto-LUFS + closed-loop Gemini mix QC)
 ./riff-cli/bin/magenta-riff riff clip.mp4 --plan plan.json --pick 1 --worker --auto-lufs --auto-qc
@@ -36,7 +41,8 @@ export GEMINI_API_KEY=...   # or export GOOGLE_CLOUD_PROJECT=... for Vertex AI A
 
 | Group | Command | Purpose |
 | --- | --- | --- |
-| Workflow | `analyze` | Multimodal Gemini musical analysis (`tempo`, `meter`, `key/mode`, `sections[]`, MRT3 `proposals[]`) |
+| Workflow | `transcribe` | Local-first Assistive Ear + Gemma 4 Path A LoRA → MRT2 `.mid`, `.abc`, `.musicxml`, and MRT3 `RiffPlan` (auto Gemini escalation) |
+| Workflow | `analyze` | Musical analysis (`--backend auto\|local\|gemini`) emitting `tempo`, `meter`, `key/mode`, `sections[]`, and MRT3 `proposals[]` |
 | Workflow | `riff` | End-to-end audio/video riffing (`mrt` CLI or warm embedded Python worker + `--schedule`) |
 | Workflow | `stack` | Multi-stem single-role generation (`bass`, `drums`, `other`) via one warm worker + Pass-2 swell fades |
 | Workflow | `mix` | 40 ms SpectroStream alignment + midrange EQ lead pocket + `--auto-lufs` + `--auto-qc` |

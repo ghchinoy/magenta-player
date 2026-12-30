@@ -25,14 +25,16 @@ type AppState struct {
 }
 
 var (
-	flagConfigFile string
-	flagOutput     string
-	flagJSON       bool
-	flagNoColor    bool
-	flagMRTBinary  string
-	flagMRTModel   string
-	flagGenAIModel string
-	flagBackend    string
+	flagConfigFile     string
+	flagOutput         string
+	flagJSON           bool
+	flagNoColor        bool
+	flagMRTBinary      string
+	flagMRTModel       string
+	flagGenAIModel     string
+	flagBackend        string
+	flagSpecializerDir string
+	flagAnalyzeBackend string
 
 	app = &AppState{Viper: viper.New()}
 )
@@ -95,6 +97,13 @@ agents (deterministic --json payloads, --dry-run planning, and headless auth).`,
 		if cmd.Flags().Changed("genai-backend") {
 			cfg.GenAIBackend = flagBackend
 		}
+		if cmd.Flags().Changed("specializer-dir") {
+			cfg.SpecializerDir = flagSpecializerDir
+			cfg.SpecializerAdapter = config.DetectSpecializerAdapter(flagSpecializerDir)
+		}
+		if cmd.Flags().Changed("analyze-backend") {
+			cfg.AnalyzeBackend = flagAnalyzeBackend
+		}
 		app.Config = cfg
 		app.Palette = style.New(cfg.NoColor || cfg.JSONOutput, os.Stdout)
 		return nil
@@ -126,6 +135,8 @@ func init() {
 	pf.StringVar(&flagMRTModel, "mrt-model", config.DefaultMRTModel, "Magenta RT3 model variant (e.g. mrt3_base)")
 	pf.StringVar(&flagGenAIModel, "genai-model", config.DefaultGenAIModel, "Gemini model ID for musical analysis (gemini-helium, gemini-4-neon, gemini-4-hydrogen, gemini-4-carbon)")
 	pf.StringVar(&flagBackend, "genai-backend", "auto", "GenAI backend: auto, gemini-api, or vertex")
+	pf.StringVar(&flagSpecializerDir, "specializer-dir", "", "Path to local music-specializer repo (auto-detected if adjacent)")
+	pf.StringVar(&flagAnalyzeBackend, "analyze-backend", config.DefaultAnalyzeBackend, "Default analysis backend: auto (local-first + Gemini escalation), local, or gemini")
 
 	_ = app.Viper.BindPFlag("json", pf.Lookup("json"))
 	_ = app.Viper.BindPFlag("no_color", pf.Lookup("no-color"))
@@ -133,6 +144,8 @@ func init() {
 	_ = app.Viper.BindPFlag("mrt_model", pf.Lookup("mrt-model"))
 	_ = app.Viper.BindPFlag("genai_model", pf.Lookup("genai-model"))
 	_ = app.Viper.BindPFlag("genai_backend", pf.Lookup("genai-backend"))
+	_ = app.Viper.BindPFlag("specializer_dir", pf.Lookup("specializer-dir"))
+	_ = app.Viper.BindPFlag("analyze_backend", pf.Lookup("analyze-backend"))
 
 	applyStyledUsageTemplate(rootCmd)
 }
