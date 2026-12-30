@@ -1,0 +1,58 @@
+// Four-Rung Specializer Training & Zero-LLM Evaluation Loop.
+// Styled strictly via Lustrous Graphviz (theme/lustrous.gvpr) — zero inline hex or fonts.
+digraph four_rung_specializer {
+  label = "Four-Rung Specializer · Corpus v2, Go Control Plane & MLX LoRA Gate";
+  rankdir = LR;
+  newrank = true;
+
+  // ── 1. Zero-Leakage Corpus Pipeline ────────────────────────────────────
+  subgraph cluster_corpus {
+    label = "1 · Corpus v2 & Split Hygiene";
+
+    fixturegen [label="L1–L4 Fixtures", class="code"];
+    corpus_v2  [label="Corpus v2\n240 Motifs", class="store"];
+    mpq1       [label="MPQ-1 PASS", class="badge positive"];
+
+    fixturegen -> corpus_v2 [label="diagnostic degrees"];
+    corpus_v2  -> mpq1      [dir=none, class="positive"];
+  }
+
+  // ── 2. Go Specializer Control Plane & MLX Trainer ──────────────────────
+  subgraph cluster_train {
+    label = "2 · Specialization Control Plane (Apple M5)";
+    class = "accent";
+
+    go_spec    [label="Go Specializer", class="emphasis"];
+    lora_train [label="MLX LoRA\nPath A / B", class="primary"];
+    ledger     [label="JSONL Ledger", class="store code"];
+
+    go_spec -> lora_train [label="PLE frozen", class="primary"];
+    go_spec -> ledger     [label="receipts", class="muted"];
+  }
+
+  orch_gemini [label="Gemini Helium\nOrchestrator", class="external"];
+
+  // ── 3. Zero-LLM Auditors & Paired Bootstrap Gate ───────────────────────
+  subgraph cluster_eval {
+    label = "3 · Zero-LLM Verification & Retention";
+
+    auditors  [label="Deterministic\nAuditors", class="code"];
+    bootstrap [label="2,000-Draw\nBootstrap", class="decision"];
+    promoted  [label="Path A 2.0 ep\n0.954 Blind", class="positive"];
+    vetoed    [label="Vetoed Arm", class="warning"];
+
+    auditors  -> bootstrap [label="composite CI", class="primary"];
+    bootstrap -> promoted  [label="CI >= 0", class="positive"];
+    bootstrap -> vetoed    [label="veto", class="warning"];
+  }
+
+  // ── Cross-Cluster Connections ──────────────────────────────────────────
+  mpq1 -> go_spec    [label="train / val only", class="primary"];
+  mpq1 -> auditors   [label="locked blind test", class="async", constraint=false];
+
+  go_spec     -> orch_gemini [label="val errors", class="async"];
+  orch_gemini -> go_spec     [label="Rung 3 rules", class="async", constraint=false];
+
+  lora_train -> auditors [label="Metal eval", class="primary"];
+  vetoed     -> go_spec  [label="revert & iterate", class="weak", constraint=false];
+}

@@ -1,0 +1,97 @@
+// Overall Musical Architecture — local-first Assistive Ear + Gemma 4 Path A LoRA
+// + Gemini escalation + Magenta RT2 / RT3 playback and accompaniment.
+// Styled strictly via Lustrous Graphviz (theme/lustrous.gvpr) — zero inline hex or fonts.
+digraph musical_architecture {
+  label = "Musical Architecture · local-first Assistive Ear, Gemma 4 LoRA & Magenta RT2/RT3";
+  rankdir = LR;
+  newrank = true;
+
+  // ── Inputs ─────────────────────────────────────────────────────────────
+  audio_in [label="Audio / Video\nFile", class="terminal"];
+  live_mic [label="Live 40 ms\nPCM16 Mic", class="terminal"];
+
+  // ── 1. Assistive Ear Front-End ─────────────────────────────────────────
+  subgraph cluster_ear {
+    label = "1 · Assistive Ear (40 ms Pitch & Features)";
+
+    fast_yin  [label="FastYIN 40 ms", class="code"];
+    ws_bridge [label="WebSocket Bridge", class="code"];
+    ear_feats [label="Theory Features", class="emphasis"];
+
+    fast_yin  -> ear_feats [label="NoteEvents (6 ms)"];
+    ws_bridge -> ear_feats [label="phrase stop", class="async"];
+  }
+
+  // ── 2. Specialized Local Inference + Calibration Gate ──────────────────
+  subgraph cluster_local_llm {
+    label = "2 · Local Gemma 4 E4B on Apple M5 Metal";
+    class = "accent";
+
+    gemma_lora [label="Gemma 4 E4B\nPath A LoRA", class="primary"];
+    llg        [label="llguidance", class="badge code"];
+    conf_gate  [label="Calibrated\n>= 0.78?", class="decision"];
+
+    gemma_lora -> llg       [dir=none, class="primary"];
+    llg        -> conf_gate [label="strict JSON", class="primary"];
+  }
+
+  // ── Cloud Escalation Boundary ──────────────────────────────────────────
+  gemini_cloud [label="Gemini Helium\n/ Neon", class="external warning"];
+
+  // ── 3. Deterministic Symbolic & Arrangement Artifacts ──────────────────
+  subgraph cluster_artifacts {
+    label = "3 · Audited Artifacts (zero-LLM export)";
+
+    smf_out      [label="MRT2 .mid", class="store code"];
+    notation_out [label="ABC & MusicXML", class="store code"];
+    riff_plan    [label="RiffPlan JSON", class="store code"];
+  }
+
+  // ── 4. Magenta RealTime Engines ────────────────────────────────────────
+  subgraph cluster_magenta {
+    label = "4 · Real-Time Playback & Accompaniment";
+
+    mrt2_engine [label="Magenta RT2\nRust / Swift", class="cat-cobalt"];
+    mrt3_worker [label="Magenta RT3\nmagenta-riff", class="cat-violet"];
+  }
+
+  // Keep artifact column and engine column cleanly aligned left-to-right.
+  { rank = same; smf_out; notation_out; riff_plan; }
+  { rank = same; mrt2_engine; mrt3_worker; }
+
+  // ── Cross-Cluster Flows ────────────────────────────────────────────────
+  audio_in -> fast_yin  [class="primary", label="48 kHz WAV"];
+  live_mic -> ws_bridge [class="async", label="binary PCM16"];
+
+  ear_feats -> gemma_lora [class="primary", label="intervals & contour"];
+
+  // High-confidence local path (0.954 blind test, 1.69 s, 0 cloud calls)
+  conf_gate -> smf_out      [label="yes (local)", class="positive"];
+  conf_gate -> notation_out [class="positive"];
+  conf_gate -> riff_plan    [class="positive"];
+
+  // Low-confidence / polyphonic escalation path
+  conf_gate    -> gemini_cloud [label="no (escalate)", class="warning async"];
+  gemini_cloud -> riff_plan    [label="enriched plan", class="warning async"];
+
+  // Live CoreMIDI bypass straight into MRT2
+  ws_bridge -> mrt2_engine [label="CoreMIDI / WebMIDI (live)", class="invoke cat-teal", constraint=false];
+
+  // Artifact handoff into MRT2 & MRT3
+  smf_out   -> mrt2_engine [label="--midi (PPQN 480)", class="invoke cat-cobalt"];
+  riff_plan -> mrt3_worker [label="stems & LUFS mix", class="invoke cat-violet"];
+
+  // ── Frameless Notation Key ─────────────────────────────────────────────
+  subgraph cluster_key {
+    label = "Notation key";
+    class = "legend";
+    node [label="", width=0.22, height=0.18];
+    k1 -> k2 [label="local main path", class="primary"];
+    k2 -> k3 [style=invis];
+    k3 -> k4 [label="pass local gate", class="positive"];
+    k4 -> k5 [style=invis];
+    k5 -> k6 [label="cloud escalation", class="warning async"];
+    k6 -> k7 [style=invis];
+    k7 -> k8 [label="real-time engine", class="invoke"];
+  }
+}
