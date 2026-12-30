@@ -67,6 +67,22 @@ public:
         r->set_midi_gate_enabled(enabled);
     }
 
+    // MIDI note conditioning (atomic — safe to call from the MIDI scheduler thread).
+    // Valid standard MIDI range is 0..=127; out-of-range values are ignored safely.
+    void set_note_on(uint8_t note) const {
+        if (note <= 127) {
+            auto* r = const_cast<magentart::core::RealtimeRunner*>(runner_.get());
+            r->set_note_on(static_cast<int>(note));
+        }
+    }
+
+    void set_note_off(uint8_t note) const {
+        if (note <= 127) {
+            auto* r = const_cast<magentart::core::RealtimeRunner*>(runner_.get());
+            r->set_note_off(static_cast<int>(note));
+        }
+    }
+
     void set_buffer_size(size_t cap) const {
         auto* r = const_cast<magentart::core::RealtimeRunner*>(runner_.get());
         r->set_buffer_size(cap);

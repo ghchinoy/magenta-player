@@ -30,6 +30,8 @@ pub mod ffi {
         fn set_temperature(self: &RealtimeRunnerBridge, temp: f32);
         fn set_top_k(self: &RealtimeRunnerBridge, k: u32);
         fn set_midi_gate(self: &RealtimeRunnerBridge, enabled: bool);
+        fn set_note_on(self: &RealtimeRunnerBridge, note: u8);
+        fn set_note_off(self: &RealtimeRunnerBridge, note: u8);
         fn set_buffer_size(self: &RealtimeRunnerBridge, cap: usize);
         fn set_cfg_text(self: &RealtimeRunnerBridge, v: f32);
         fn set_cfg_notes(self: &RealtimeRunnerBridge, v: f32);

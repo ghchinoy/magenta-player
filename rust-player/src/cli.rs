@@ -46,6 +46,26 @@ pub struct PlayArgs {
     #[arg(short = 'g', long)]
     pub midi_gate: Option<bool>,
 
+    /// Path to a Standard MIDI File (.mid) to condition MRT2 notes in real time
+    #[arg(long, value_name = "MIDI_PATH")]
+    pub midi: Option<PathBuf>,
+
+    /// Loop the --midi file continuously when it reaches the end [true|false]
+    #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
+    pub midi_loop: bool,
+
+    /// Transpose --midi notes by semitones (negative values OK, e.g. --midi-transpose=-2)
+    #[arg(long, default_value_t = 0, allow_hyphen_values = true)]
+    pub midi_transpose: i8,
+
+    /// Scale --midi playback tempo (1.0 = file tempo, 0.5 = half speed, 1.5 = faster)
+    #[arg(long, default_value_t = 1.0)]
+    pub midi_tempo: f64,
+
+    /// Filter --midi playback to a single 1-indexed MIDI channel (1-16); skips GM ch 10 by default
+    #[arg(long, value_name = "1..=16")]
+    pub midi_channel: Option<u8>,
+
     /// CFG weight for the text/style prompt (higher = more adherent to prompt). Factory default: 3.0
     #[arg(long)]
     pub cfg_text: Option<f32>,
@@ -183,6 +203,42 @@ mod tests {
             Some(Commands::Play(args)) => {
                 assert_eq!(args.prompt.as_deref(), Some("warm jazz"));
                 assert_eq!(args.volume_db, Some(-6.5));
+            }
+            _ => panic!("expected Play subcommand"),
+        }
+    }
+
+    #[test]
+    fn cli_parses_play_with_midi_flags() {
+        let parsed = Cli::try_parse_from([
+            "magenta-rust-player",
+            "play",
+            "--midi",
+            "examples/midi/d-hijaz-carol.mid",
+            "--midi-loop",
+            "false",
+            "--midi-transpose",
+            "-2",
+            "--midi-tempo",
+            "1.25",
+            "--midi-channel",
+            "1",
+            "--cfg-notes",
+            "6.5",
+        ])
+        .expect("should parse midi play args");
+
+        match parsed.command {
+            Some(Commands::Play(args)) => {
+                assert_eq!(
+                    args.midi.as_deref(),
+                    Some(std::path::Path::new("examples/midi/d-hijaz-carol.mid"))
+                );
+                assert!(!args.midi_loop);
+                assert_eq!(args.midi_transpose, -2);
+                assert!((args.midi_tempo - 1.25).abs() < 1e-6);
+                assert_eq!(args.midi_channel, Some(1));
+                assert_eq!(args.cfg_notes, Some(6.5));
             }
             _ => panic!("expected Play subcommand"),
         }

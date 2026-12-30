@@ -5,6 +5,7 @@
 //! - `config` — XDG `config.toml` (AppConfig, load/save) + path helpers
 //! - `cli`    — clap arg structs + the `config` subcommand handler
 //! - `audio`  — CPAL output stream (+ real-time resampler) and `--record` WAV
+//! - `midi`   — zero-dependency SMF (.mid) parser and real-time note scheduler
 //! - `tui`    — the interactive ratatui dashboard
 //!
 //! `main` just wires argument parsing to the play/config paths, and `run_player`
@@ -14,6 +15,7 @@ mod audio;
 mod cli;
 mod config;
 mod ffi;
+mod midi;
 mod tui;
 
 use crate::cli::{Cli, Commands, PlayArgs};
@@ -82,6 +84,22 @@ fn run_player(config: AppConfig, args: PlayArgs) {
     let output_dir = expand_tilde(&args.output_dir.unwrap_or(config.output_dir));
     let record = args.record;
     let record_seconds = args.record_seconds;
+    let midi_loop = args.midi_loop;
+
+    // Validate and parse --midi early (before slow MLX model compilation) so
+    // path typos or corrupt SMF files fail immediately.
+    let midi_sequence = args.midi.as_ref().map(|raw_path| {
+        let expanded = expand_tilde(&raw_path.to_string_lossy());
+        let opts = midi::MidiLoadOptions {
+            transpose: args.midi_transpose,
+            tempo_scale: args.midi_tempo,
+            channel: args.midi_channel,
+        };
+        midi::load_midi_file(std::path::Path::new(&expanded), &opts).unwrap_or_else(|err| {
+            eprintln!("❌ Error: {}", err);
+            std::process::exit(1);
+        })
+    });
 
     // Snapshot the effective (CLI-over-config-merged) settings as a complete
     // AppConfig. The TUI's explicit "save" key (S) updates the live-adjustable
@@ -116,6 +134,16 @@ fn run_player(config: AppConfig, args: PlayArgs) {
         println!("Model Path:  {}", path);
     } else {
         println!("Model Path:  None");
+    }
+    if let Some(ref seq) = midi_sequence {
+        println!(
+            "MIDI File:   {} ({} notes, {:.1} BPM, {:.1}s, loop={})",
+            seq.display_name,
+            seq.note_on_count,
+            seq.initial_bpm,
+            seq.duration_secs(),
+            midi_loop
+        );
     }
     if record {
         println!("Recording:   {} seconds -> {}", record_seconds, output_dir);
@@ -237,11 +265,23 @@ fn run_player(config: AppConfig, args: PlayArgs) {
     // model load or the CPAL device opening before this explicit reset.
     runner.reset_dropped_frames();
 
+    // 8b. Start real-time MIDI note scheduling if --midi was provided.
+    let midi_handle = midi_sequence.map(|seq| {
+        println!(
+            "✓ MIDI scheduler started: {} (cfg_notes={:.1}, loop={})",
+            seq.display_name, cfg_notes, midi_loop
+        );
+        midi::spawn_midi_player(Arc::clone(&runner), seq, midi_loop)
+    });
+
     // 9. If --record was requested, capture a fixed-length clip and exit.
     //    Pulls from the engine's internal recording buffer at native 48kHz,
     //    independent of whatever rate the live CPAL output fell back to.
     if record {
         audio::record_to_wav(&runner, &output_dir, record_seconds);
+        if let Some(handle) = midi_handle {
+            handle.stop();
+        }
         return;
     }
 
@@ -250,7 +290,14 @@ fn run_player(config: AppConfig, args: PlayArgs) {
     //     CI, log files) so we never corrupt non-terminal output streams.
     use std::io::IsTerminal;
     if std::io::stdout().is_terminal() {
-        tui::run_tui_dashboard(&runner, effective_config, &model_path, audio_format_line, audio_consumer);
+        tui::run_tui_dashboard(
+            &runner,
+            effective_config,
+            &model_path,
+            audio_format_line,
+            audio_consumer,
+            midi_handle.as_ref(),
+        );
     } else {
         println!("\n[INFO] Playback running. Press Ctrl+C to stop.");
         let mut count = 0;
@@ -265,5 +312,9 @@ fn run_player(config: AppConfig, args: PlayArgs) {
             }
             count += 1;
         }
+    }
+
+    if let Some(handle) = midi_handle {
+        handle.stop();
     }
 }

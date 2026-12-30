@@ -136,6 +136,7 @@ pub fn run_tui_dashboard(
     model_path: &Option<String>,
     audio_format: String,
     mut audio_consumer: AudioConsumer,
+    midi_handle: Option<&crate::midi::MidiPlayerHandle>,
 ) {
     // Render the TUI through an explicit /dev/tty handle rather than stdout. This
     // lets us redirect the process's fd 1 (stdout) to /dev/null for the session
@@ -177,10 +178,12 @@ pub fn run_tui_dashboard(
     let mut cur_temp = base_config.temperature;
     let mut cur_topk = base_config.topk;
     let mut cur_cfg_text = base_config.cfg_text;
+    let mut cur_cfg_notes = base_config.cfg_notes;
     let mut cur_cfg_drums = base_config.cfg_drums;
     let mut cur_volume_db = base_config.volume_db;
     let mut cur_midi_gate = base_config.midi_gate;
     let mut current_prompt = base_config.prompt.clone();
+    let midi_live = midi_handle.map(|h| h.live_state());
 
     // Input mode for changing style prompt mid-playback
     let mut input_mode = false;
@@ -256,6 +259,9 @@ pub fn run_tui_dashboard(
                             KeyCode::Char('r') => {
                                 runner.toggle_play(true);
                                 runner.reset_dropped_frames();
+                                if let Some(handle) = midi_handle {
+                                    handle.restart();
+                                }
                                 resets += 1;
                             }
 
@@ -298,6 +304,14 @@ pub fn run_tui_dashboard(
                                 cur_cfg_drums = (cur_cfg_drums + 0.5).min(10.0);
                                 runner.set_cfg_drums(cur_cfg_drums);
                             }
+                            KeyCode::Char('n') => {
+                                cur_cfg_notes = (cur_cfg_notes - 0.5).max(0.0);
+                                runner.set_cfg_notes(cur_cfg_notes);
+                            }
+                            KeyCode::Char('m') => {
+                                cur_cfg_notes = (cur_cfg_notes + 0.5).min(10.0);
+                                runner.set_cfg_notes(cur_cfg_notes);
+                            }
                             KeyCode::Char('v') => {
                                 cur_volume_db = (cur_volume_db - 2.0).max(-60.0);
                                 runner.set_volume_db(cur_volume_db);
@@ -324,6 +338,7 @@ pub fn run_tui_dashboard(
                                 to_save.temperature = cur_temp;
                                 to_save.topk = cur_topk;
                                 to_save.cfg_text = cur_cfg_text;
+                                to_save.cfg_notes = cur_cfg_notes;
                                 to_save.cfg_drums = cur_cfg_drums;
                                 to_save.volume_db = cur_volume_db;
                                 to_save.midi_gate = cur_midi_gate;
@@ -395,21 +410,22 @@ pub fn run_tui_dashboard(
                 _ => " Magenta RealTime 2 — Rust Player ".to_string(),
             };
 
+            let info_height = if midi_live.is_some() { 8 } else { 7 };
             terminal.draw(|f| {
                 let area = f.area();
                 let rows = Layout::default()
                     .direction(Direction::Vertical)
                     .constraints([
-                        Constraint::Length(7),  // session info
-                        Constraint::Length(4),  // budget gauge
-                        Constraint::Length(8),  // sparkline
-                        Constraint::Min(0),     // spacer
-                        Constraint::Length(6),  // keyboard control help panel
+                        Constraint::Length(info_height), // session info
+                        Constraint::Length(4),           // budget gauge
+                        Constraint::Length(8),           // sparkline
+                        Constraint::Min(0),              // spacer
+                        Constraint::Length(6),           // keyboard control help panel
                     ])
                     .split(area);
 
                 // ── Session info panel ──────────────────────────────────────
-                let info_lines = vec![
+                let mut info_lines = vec![
                     Line::from(vec![
                         Span::styled("  Model    ", Style::default().add_modifier(Modifier::BOLD)),
                         Span::raw(model_ref),
@@ -420,19 +436,49 @@ pub fn run_tui_dashboard(
                     ]),
                     Line::from(vec![
                         Span::styled("  Tuning   ", Style::default().add_modifier(Modifier::BOLD)),
-                        Span::raw(format!("PromptStrength: {:.1}  Temp: {:.1}  TopK: {}  DrumsCFG: {:.1}  MidiGate: {}",
-                            cur_cfg_text, cur_temp, cur_topk, cur_cfg_drums, if cur_midi_gate { "Enabled" } else { "Disabled" })),
+                        Span::raw(format!(
+                            "TextCFG: {:.1}  NotesCFG: {:.1}  DrumsCFG: {:.1}  Temp: {:.1}  TopK: {}  Gate: {}",
+                            cur_cfg_text,
+                            cur_cfg_notes,
+                            cur_cfg_drums,
+                            cur_temp,
+                            cur_topk,
+                            if cur_midi_gate { "On" } else { "Off" }
+                        )),
                     ]),
                     Line::from(vec![
                         Span::styled("  Output   ", Style::default().add_modifier(Modifier::BOLD)),
                         Span::raw(format!("Volume: {:.1} dB  (Device: {})", cur_volume_db, audio_ref)),
                     ]),
-                    Line::from(vec![
-                        Span::styled("  Uptime   ", Style::default().add_modifier(Modifier::BOLD)),
-                        Span::raw(format!("{:02}:{:02}:{:02}  resets: {}",
-                            uptime / 3600, (uptime % 3600) / 60, uptime % 60, resets_count)),
-                    ]),
                 ];
+                if let Some(ref ml) = midi_live {
+                    let loop_tag = if ml.looping {
+                        format!("loop #{}", ml.loop_number())
+                    } else if ml.is_finished() {
+                        "done".to_string()
+                    } else {
+                        "once".to_string()
+                    };
+                    info_lines.push(Line::from(vec![
+                        Span::styled("  MIDI     ", Style::default().add_modifier(Modifier::BOLD)),
+                        Span::styled(
+                            format!("{} [{}]  ", ml.display_name, loop_tag),
+                            Style::default().fg(Color::Magenta),
+                        ),
+                        Span::styled("Notes: ", Style::default().add_modifier(Modifier::BOLD)),
+                        Span::styled(ml.active_notes_display(), Style::default().fg(Color::Green)),
+                    ]));
+                }
+                info_lines.push(Line::from(vec![
+                    Span::styled("  Uptime   ", Style::default().add_modifier(Modifier::BOLD)),
+                    Span::raw(format!(
+                        "{:02}:{:02}:{:02}  resets: {}",
+                        uptime / 3600,
+                        (uptime % 3600) / 60,
+                        uptime % 60,
+                        resets_count
+                    )),
+                ]));
                 let info = Paragraph::new(info_lines)
                     .block(Block::default()
                         .borders(Borders::ALL)
@@ -510,14 +556,16 @@ pub fn run_tui_dashboard(
                 let help_lines = vec![
                     Line::from(vec![
                         Span::styled("  [ / ] ", Style::default().fg(Color::Yellow)),
-                        Span::raw("Prompt Strength  "),
-                        Span::styled("  - / + ", Style::default().fg(Color::Yellow)),
-                        Span::raw("Temp  "),
-                        Span::styled("  , / . ", Style::default().fg(Color::Yellow)),
-                        Span::raw("TopK  "),
-                        Span::styled("  d / f ", Style::default().fg(Color::Yellow)),
+                        Span::raw("Text CFG  "),
+                        Span::styled("n / m ", Style::default().fg(Color::Yellow)),
+                        Span::raw("Notes CFG  "),
+                        Span::styled("d / f ", Style::default().fg(Color::Yellow)),
                         Span::raw("Drums CFG  "),
-                        Span::styled("  v / b ", Style::default().fg(Color::Yellow)),
+                        Span::styled("- / + ", Style::default().fg(Color::Yellow)),
+                        Span::raw("Temp  "),
+                        Span::styled(", / . ", Style::default().fg(Color::Yellow)),
+                        Span::raw("TopK  "),
+                        Span::styled("v / b ", Style::default().fg(Color::Yellow)),
                         Span::raw("Volume"),
                     ]),
                     Line::from(vec![

@@ -23,7 +23,7 @@ temperature = 1.3
 topk = 40
 midi_gate = false
 cfg_text = 3.0     # CFG weight for the style prompt (higher = more adherent, less natural)
-cfg_notes = 5.0    # CFG weight for MIDI note conditioning -- see note below, currently a no-op
+cfg_notes = 5.0    # CFG weight for MIDI note conditioning (active when --midi is supplied)
 cfg_drums = 1.0    # CFG weight for drum conditioning (try 0.0 with drumless=false for softer drums)
 drumless = false   # Suppress drums entirely, independent of the style prompt
 volume_db = 0.0    # Output gain in dB (0.0 = unity gain)
@@ -46,13 +46,13 @@ output_dir = "~/Documents/Magenta/magenta-rt-v3/recordings"  # Default folder fo
 > sibling `resources/` folder before giving up (prints `[INFO] ... auto-derived from model
 > location: ...` when this happens). An explicitly-configured path that exists always wins.
 >
-> **`--cfg-notes` / `cfg_notes` is currently a no-op.** This CLI has no MIDI input wired up
-> (unlike the Swift player's CoreMIDI integration), so the "notes held" conditioning signal
-> is always empty. The engine's classifier-free guidance compares a positive vs. negative
-> conditioning pass to compute the CFG contrast term — with no notes ever held, those two
-> passes are identical for the notes signal, so the contrast is exactly zero and `cfg_notes`
-> has no audible effect at any value. Kept in the CLI for API completeness / future MIDI
-> support, not because changing it currently does anything.
+> **MIDI note conditioning (`--midi`):** Pass any Standard MIDI File (`.mid`, Format 0 or 1)
+> via `--midi <PATH>` to drive MRT2's note-conditioning channel (`set_note_on` / `set_note_off`)
+> in real time alongside your `--prompt` style instruction. Tune adherence with `--cfg-notes`
+> (default `5.0`, or live `n`/`m` in the TUI) and optionally enable `--midi-gate true` to
+> attenuate output between notes. Without `--midi`, no notes are held so `--cfg-notes` has
+> zero contrast effect. Two ready-to-play examples live in `examples/midi/` (`d-hijaz-carol.mid`
+> and `jazz-ii-v-i.mid`).
 
 ---
 
@@ -74,6 +74,18 @@ Launches real-time audio streaming.
 
 # Drumless ambient pad, dialed-down drum CFG, quieter output for this run only
 ./target/release/magenta-rust-player play --drumless true --cfg-drums 0.0 --volume-db=-6.0
+
+# Play a Standard MIDI File (.mid) in any style prompt (loops by default)
+./target/release/magenta-rust-player play \
+  --midi examples/midi/d-hijaz-carol.mid \
+  --prompt "lush cinematic arabic strings and oud, warm deep cello" \
+  --cfg-notes 6.0
+
+# Record a 12-second clip of a jazz ii-V-I MIDI progression as rhodes electric piano
+./target/release/magenta-rust-player play \
+  --midi examples/midi/jazz-ii-v-i.mid \
+  --prompt "smooth electric piano chords, rhodes, 90s jazz vibes" \
+  --record --record-seconds 12
 
 # Capture a 10-second WAV clip to the default folder, then exit
 ./target/release/magenta-rust-player play --record
@@ -112,6 +124,11 @@ it's a one-shot "give me a WAV to listen to / share" utility, not a background-r
   -t, --temperature <TEMPERATURE>   Generation temperature (scales randomness)
   -k, --topk <TOPK>                 Top-K sampling (restricts likely choices)
   -g, --midi-gate <MIDI_GATE>       Enable low-latency MIDI gate envelope [true|false]
+      --midi <MIDI_PATH>            Path to a Standard MIDI File (.mid) to condition MRT2 notes in real time
+      --midi-loop <MIDI_LOOP>       Loop the --midi file continuously when it reaches the end [default: true]
+      --midi-transpose <SEMITONES>  Transpose --midi notes by semitones (negative values OK) [default: 0]
+      --midi-tempo <MULTIPLIER>     Scale --midi playback tempo (1.0 = file tempo) [default: 1.0]
+      --midi-channel <1..=16>       Filter --midi to one 1-indexed channel (skips GM ch 10 by default)
       --cfg-text <CFG_TEXT>         CFG weight for the text/style prompt. Factory default: 3.0
       --cfg-notes <CFG_NOTES>       CFG weight for MIDI note conditioning. Factory default: 5.0
       --cfg-drums <CFG_DRUMS>       CFG weight for drum conditioning. Factory default: 1.0
@@ -241,6 +258,7 @@ When running interactively (attached to a real terminal), `play` launches a live
 * **Inference Parameters (Live Steering)**:
   * `p` / `/` — **Edit prompt mid-play** (pops up a centered text input modal. Type a new prompt and press **Enter** to encode and immediately reset context, or **ESC** to cancel)
   * `[` / `]` — Decrease / Increase **Prompt Strength** (`cfg_text`) by `0.5` (range: `1.0` - `10.0`)
+  * `n` / `m` — Decrease / Increase **Notes CFG** (`cfg_notes`) by `0.5` (range: `0.0` - `10.0`)
   * `-` / `+` — Decrease / Increase **Temperature** by `0.1` (range: `0.1` - `2.5`, `=` key works as `+` too)
   * `,` / `.` — Decrease / Increase **Top-K** sampling by `5` (range: `5` - `200`, `<` / `>` work too)
   * `d` / `f` — Decrease / Increase **Drums CFG** (`cfg_drums`) by `0.5` (range: `0.0` - `10.0`)
