@@ -50,12 +50,20 @@ struct StopButton: View {
 
     var body: some View {
         Button(action: action) {
-            Label("Stop", systemImage: "stop.fill")
-                .font(.headline)
+            Label {
+                Text("Stop")
+                    .foregroundStyle(.primary)
+            } icon: {
+                Image(systemName: "stop.fill")
+                    .foregroundStyle(.red)
+                    .accessibilityHidden(true)
+            }
+            .font(.headline)
         }
         .buttonStyle(.bordered)
         .controlSize(.large)
         .tint(.red)
+        .accessibilityLabel("Stop")
         .accessibilityHint("Stop generation and clear audio context")
         .help("Stop generation and clear context (⌘.)")
     }
@@ -76,6 +84,7 @@ struct ResetContextButton: View {
         } label: {
             Label("Reset", systemImage: "arrow.counterclockwise")
                 .font(.headline)
+                .foregroundStyle(didFlash ? .orange : .primary)
         }
         .buttonStyle(.bordered)
         .controlSize(.large)

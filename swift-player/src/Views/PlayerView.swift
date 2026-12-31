@@ -171,18 +171,18 @@ struct PlayerView: View {
 
                 if playerManager.state.isPlaying {
                     StopButton { playerManager.stop() }
-                        .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
+                        .transition(.opacity)
                 }
 
                 if playerManager.state.isGenerating {
                     ResetContextButton { playerManager.resetContext() }
-                        .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
+                        .transition(.opacity)
                 }
 
                 Spacer()
             }
-            .animation(.easeOut(duration: 0.15), value: playerManager.state.isPlaying)
-            .animation(.easeOut(duration: 0.15), value: playerManager.state.isPaused)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: playerManager.state.isPlaying)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: playerManager.state.isPaused)
 
             // Prompt Strength — cfg_musiccoca (targeted setter; never re-encodes prompt)
             PromptStrengthSlider(
