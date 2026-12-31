@@ -14,9 +14,33 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleVersion</key>
-    <string>2</string>
+    <string>3</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.2.0</string>
+    <string>0.3.0</string>
+
+    <!-- Microphone privacy permission for native Live Mic -> CoreMIDI Ear Bridge -->
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Magenta Player listens to your microphone to convert live voice or acoustic instruments into real-time CoreMIDI notes for DAWs and Magenta accompaniment.</string>
+
+    <!-- Audio / Voice Memo document drop support -->
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Audio Recording</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.audio</string>
+                <string>public.mpeg-4-audio</string>
+                <string>com.microsoft.waveform-audio</string>
+                <string>public.mp3</string>
+            </array>
+        </dict>
+    </array>
 
     <!-- Icon -->
     <key>CFBundleIconFile</key>

@@ -19,7 +19,7 @@
 # Override the shared library path (e.g. CI):
 #   make build-swift MRT2_BUILD_DIR=/path/to/mrt2-build
 
-.PHONY: help setup build-mrt2 ensure-mrt2 build-swift run-swift install test all clean clean-legacy
+.PHONY: help setup build-mrt2 ensure-mrt2 build-swift run-swift install dmg test all clean clean-legacy
 
 # --------------------------------------------------------------------------- #
 # Paths                                                                         #
@@ -63,6 +63,7 @@ help:
 	@echo "  build-swift  Release build + assemble .app bundle"
 	@echo "  run-swift    Build (if needed) and launch MagentaPlayer.app via open"
 	@echo "  install      Install MagentaPlayer.app to /Applications/"
+	@echo "  dmg          Build release .app (embedding magenta-riff) and package .dmg"
 	@echo "  test         Run Swift unit tests"
 	@echo "  all          build-mrt2 → build-swift"
 	@echo "  clean        Remove Swift .build/ artifacts"
@@ -110,6 +111,10 @@ build-swift: ensure-mrt2
 	@cp "$(INFO_PLIST)" "$(APP_BUNDLE)/Contents/Info.plist"
 	@cp "$(SELF_DIR)/Resources/about-logo.png" "$(APP_BUNDLE)/Contents/Resources/"
 	@cp "$(SELF_DIR)/Resources/AppIcon.icns"   "$(APP_BUNDLE)/Contents/Resources/"
+	@if [ -x "$(SELF_DIR)/../riff-cli/bin/magenta-riff" ]; then \
+		cp "$(SELF_DIR)/../riff-cli/bin/magenta-riff" "$(APP_MACOS)/magenta-riff"; \
+		chmod +x "$(APP_MACOS)/magenta-riff"; \
+	fi
 	@echo ""
 	@echo "Build complete:"
 	@echo "  binary : $(RELEASE_BINARY)"
@@ -126,6 +131,11 @@ install: build-swift
 	@rm -rf "/Applications/MagentaPlayer.app"
 	@cp -R "$(APP_BUNDLE)" "/Applications/"
 	@echo "Installation complete: /Applications/MagentaPlayer.app"
+
+# Package MagentaPlayer.app into a drag-to-Applications compressed .dmg
+dmg: build-swift
+	@chmod +x "$(SELF_DIR)/../scripts/package-macos-dmg.sh"
+	@"$(SELF_DIR)/../scripts/package-macos-dmg.sh"
 
 # run-swift builds incrementally (swift build, not swift run) then opens the
 # .app bundle so macOS routes keyboard events to it properly.

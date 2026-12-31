@@ -95,10 +95,11 @@ When streaming live audio through a `40 ms` WebSocket + CoreMIDI bridge (`ws://1
     --prompt "lush analog synth pads and deep sub bass"
   ```
   The TUI displays a live **`Ear WS`** row showing connection state, received MIDI events, and active notes. Disconnecting automatically sends All-Notes-Off (`CC 123`) so no synth notes hang.
-- **Native macOS App (`Magenta Swift Player`):**
-  1. Launch `make run-swift` (or `/Applications/MagentaPlayer.app`).
-  2. Open the **`Ear Bridge`** section in the player dashboard.
-  3. Toggle **`WebSocket (ws://127.0.0.1:8765)`** or select **`CoreMIDI → Music Specializer Ear`**.
+- **Native macOS App (`Magenta Swift Player`, zero Terminal):**
+  1. Launch `make run-swift` (or install via `make dmg` / `/Applications/MagentaPlayer.app`).
+  2. Click **`Start Mic → MIDI`** (or `⇧⌘L`, or the **`Magenta Ear`** icon in the macOS top menu bar) to publish live 40 ms YIN-tracked MIDI directly to the virtual CoreMIDI source **`Music Specializer Ear`** with zero Python or Terminal required.
+  3. Drag and drop any Voice Memo (`.m4a`, `.wav`, `.mp3`) onto the **`Voice Memo → MIDI & Sheet Music`** card (`⇧⌘T`), then drag the generated **`.mid`** or **`.musicxml`** chips straight into Logic Pro, Ableton Live, GarageBand, or MuseScore.
+  4. For an external Python bridge, toggle **`Ear Bridge (ws://127.0.0.1:8765)`** in the same window.
 
 ### Routing Into macOS DAWs (CoreMIDI)
 

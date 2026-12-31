@@ -1,4 +1,8 @@
 # SwiftLint configuration for MagentaSwiftPlayer (macOS SwiftUI + DSP)
+excluded:
+  - .build
+  - .venv
+
 disabled_rules:
   - file_length
   - type_body_length

@@ -26,7 +26,7 @@
 
 .PHONY: help setup build-mrt2 ensure-mrt2 build-swift run-swift build-rust build-riff test test-swift test-rust test-riff all \
         mrt-init mrt-download \
-        install \
+        install dmg \
         clean clean-mrt2 clean-swift clean-rust clean-riff
 
 # --------------------------------------------------------------------------- #
@@ -61,6 +61,7 @@ help:
 	@echo "  build-swift        Release build → swift-player/.build/release/magenta-player"
 	@echo "  run-swift          Incremental build + launch"
 	@echo "  install            Compile and install to /Applications/MagentaPlayer.app"
+	@echo "  dmg                Build release MagentaPlayer.app (+ embedded magenta-riff) and package .dmg"
 	@echo ""
 	@echo "Rust player:"
 	@echo "  build-rust         cargo build → rust-player/target/release/magenta-rust-player"
@@ -110,8 +111,11 @@ build-swift: ensure-mrt2
 run-swift: ensure-mrt2
 	$(MAKE) -C $(SWIFT_DIR) run-swift
 
-install: ensure-mrt2
+install: ensure-mrt2 build-riff
 	$(MAKE) -C $(SWIFT_DIR) install
+
+dmg: ensure-mrt2 build-riff
+	$(MAKE) -C $(SWIFT_DIR) dmg
 
 # --------------------------------------------------------------------------- #
 # Rust player                                                                   #

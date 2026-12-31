@@ -3,6 +3,8 @@ import SwiftUI
 struct PlayerView: View {
     @Bindable var playerManager: PlayerManager
     var downloader: ModelDownloader
+    @Bindable var voiceTranscriber: VoiceMemoTranscriber
+    @Bindable var liveMicBridge: LiveMicMIDIBridge
     @Binding var showingAbout: Bool
     @Binding var showingDownload: Bool
     @FocusState private var isPromptFocused: Bool
@@ -136,6 +138,17 @@ struct PlayerView: View {
                 // Performance metrics (isolated @Observable telemetry observer)
                 PerformanceSection(telemetry: playerManager.telemetry)
 
+                // Voice Memo drag-and-drop transcription (MIDI / MusicXML / Chords)
+                Divider()
+                VoiceMemoPanelView(transcriber: voiceTranscriber) { suggestedPrompt in
+                    playerManager.parameters.textPrompt = suggestedPrompt
+                    playerManager.setTextPrompt(suggestedPrompt, immediate: true)
+                }
+
+                // 1-Click Native Live Mic -> CoreMIDI Virtual Port ("Music Specializer Ear")
+                Divider()
+                LiveMicSection(liveMicBridge: liveMicBridge)
+
                 // Live 40 ms Audio-to-MIDI Bridge (music-specializer WebSocket + CoreMIDI)
                 Divider()
                 EarBridgeSection(
@@ -178,6 +191,64 @@ struct PlayerView: View {
 }
 
 // MARK: - Isolated telemetry sub-views
+
+private struct LiveMicSection: View {
+    @Bindable var liveMicBridge: LiveMicMIDIBridge
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(liveMicBridge.isRunning ? Color.red : Color.secondary)
+                    .frame(width: 8, height: 8)
+                Text("Live Mic → CoreMIDI (\(liveMicBridge.portName))")
+                    .font(.headline)
+                Spacer()
+                if liveMicBridge.notesEmitted > 0 {
+                    Text("\(liveMicBridge.notesEmitted) notes")
+                        .font(.caption.monospacedDigit())
+                        .foregroundColor(.secondary)
+                }
+                Toggle("Jam Magenta", isOn: $liveMicBridge.forwardToMagenta)
+                    .toggleStyle(.checkbox)
+                    .controlSize(.small)
+                    .help("Forward detected live mic MIDI notes into Magenta RealTime in addition to the CoreMIDI virtual port")
+                Button {
+                    liveMicBridge.toggle()
+                } label: {
+                    Label(
+                        liveMicBridge.isRunning ? "Stop Mic MIDI" : "Start Mic → MIDI",
+                        systemImage: liveMicBridge.isRunning ? "mic.slash.fill" : "mic.fill"
+                    )
+                }
+                .controlSize(.small)
+                .buttonStyle(.borderedProminent)
+                .tint(liveMicBridge.isRunning ? .red : .accentColor)
+            }
+
+            HStack(spacing: 10) {
+                ProgressView(value: Double(liveMicBridge.inputLevel), total: 1.0)
+                    .progressViewStyle(.linear)
+                    .frame(maxWidth: 160)
+                    .accessibilityLabel("Microphone Input Level")
+                Text(liveMicBridge.currentPitchLabel)
+                    .font(.system(.caption, design: .monospaced).weight(.semibold))
+                    .foregroundColor(liveMicBridge.activeNote == nil ? .secondary : .accentColor)
+                Spacer()
+                Text("DAW MIDI In: \(liveMicBridge.portName)")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+            }
+
+            if let errorMessage = liveMicBridge.errorMessage {
+                Text(errorMessage)
+                    .font(.caption)
+                    .foregroundColor(.orange)
+            }
+        }
+        .padding(.horizontal)
+    }
+}
 
 private struct EarBridgeSection: View {
     @Bindable var earBridge: EarBridgeClient
@@ -344,6 +415,8 @@ struct MetricCell: View {
     PlayerView(
         playerManager: PlayerManager(),
         downloader: ModelDownloader(),
+        voiceTranscriber: VoiceMemoTranscriber(),
+        liveMicBridge: LiveMicMIDIBridge(),
         showingAbout: .constant(false),
         showingDownload: .constant(false)
     )

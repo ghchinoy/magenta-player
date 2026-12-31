@@ -162,4 +162,113 @@ final class PlayerManagerTests: XCTestCase {
         XCTAssertTrue(sut.activeMIDINotes.isEmpty)
         XCTAssertTrue(sut.earBridge.activeNotes.isEmpty)
     }
+
+    func testYINPitchDetectorSubCentAccuracyAndSilenceRejection() {
+        let detector = YINPitchDetector()
+        let sr = 48_000.0
+        let count = 2048
+
+        let cases: [(freq: Double, expectedMIDI: UInt8)] = [
+            (110.0, 45),    // A2
+            (293.66, 62),   // D4
+            (440.0, 69)     // A4
+        ]
+        for testCase in cases {
+            let sine = (0 ..< count).map { i in
+                Float(0.25 * sin(2.0 * Double.pi * testCase.freq * Double(i) / sr))
+            }
+            let est = detector.detect(samples: sine, sampleRate: sr)
+            XCTAssertNotNil(est, "Expected pitch for \(testCase.freq) Hz")
+            XCTAssertEqual(est?.midiNote, testCase.expectedMIDI)
+            XCTAssertLessThan(abs(est?.centsOffset ?? 99.0), 5.0)
+        }
+
+        // Silence must be gated out cleanly.
+        let silence = [Float](repeating: 0.0, count: count)
+        XCTAssertNil(detector.detect(samples: silence, sampleRate: sr))
+    }
+
+    func testPitchNoteTrackerHysteresisAndReset() {
+        var tracker = PitchNoteTracker(onsetConfirmFrames: 2, releaseConfirmFrames: 2)
+        let d4 = PitchEstimate(frequencyHz: 293.66, midiNote: 62, centsOffset: 0, confidence: 0.96, rms: 0.12)
+        let fSharp4 = PitchEstimate(frequencyHz: 369.99, midiNote: 66, centsOffset: 0, confidence: 0.95, rms: 0.14)
+
+        // Single frame does not trigger noteOn (glitch immunity).
+        XCTAssertTrue(tracker.process(d4).isEmpty)
+        let onActions = tracker.process(d4)
+        XCTAssertEqual(onActions.count, 1)
+        if case .noteOn(let note, let vel) = onActions[0] {
+            XCTAssertEqual(note, 62)
+            XCTAssertGreaterThan(vel, 40)
+        } else {
+            XCTFail("Expected noteOn(62)")
+        }
+
+        // Transition to F#4 requires 2 frames, emitting noteOff(62) then noteOn(66).
+        XCTAssertTrue(tracker.process(fSharp4).isEmpty)
+        let switchActions = tracker.process(fSharp4)
+        XCTAssertEqual(switchActions.count, 2)
+        XCTAssertEqual(switchActions[0], .noteOff(note: 62))
+        if case .noteOn(let note, _) = switchActions[1] {
+            XCTAssertEqual(note, 66)
+        } else {
+            XCTFail("Expected noteOn(66)")
+        }
+
+        // Reset guarantees All-Notes-Off.
+        XCTAssertEqual(tracker.reset(), [.allNotesOff])
+        XCTAssertNil(tracker.activeNote)
+    }
+
+    func testTranscriptionResultParsesMagentaRiffJSON() throws {
+        let json = """
+        {
+          "input": "/tmp/voice-memo.m4a",
+          "outputs": {
+            "midi": "/tmp/out/voice-memo.mid",
+            "musicxml": "/tmp/out/voice-memo.musicxml",
+            "abc": "/tmp/out/voice-memo.abc",
+            "plan": "/tmp/out/voice-memo-plan.json"
+          },
+          "plan": {
+            "summary": "Local Path A v4 transcription",
+            "tempo_bpm": 118.0,
+            "meter": "7/8",
+            "key_or_mode": "D Hijaz",
+            "backend": "local-gemma4-lora-path-a",
+            "confidence": 0.93,
+            "escalated": false,
+            "symbolic": {
+              "tonic": "D",
+              "mode": "hijaz",
+              "meter": "7/8",
+              "chords": ["D", "Eb", "Gm", "D"],
+              "note_count": 24,
+              "ear_prefilter": "auto",
+              "ear_applied_prefilter": "hpss"
+            },
+            "proposals": [
+              {
+                "name": "D Hijaz Upright Bass",
+                "role": "bass",
+                "prompt": "warm acoustic upright bass, D hijaz 7/8 groove",
+                "rationale": "Anchors D pedal"
+              }
+            ]
+          }
+        }
+        """
+        let data = try XCTUnwrap(json.data(using: .utf8))
+        let res = try TranscriptionResult.parse(jsonData: data, fallbackInputURL: URL(fileURLWithPath: "/tmp/voice-memo.m4a"))
+        XCTAssertEqual(res.displayKeyAndMode, "D Hijaz")
+        XCTAssertEqual(res.meter, "7/8")
+        XCTAssertEqual(res.confidencePercent, 93)
+        XCTAssertEqual(res.chords, ["D", "Eb", "Gm", "D"])
+        XCTAssertEqual(res.earAppliedPrefilter, "hpss")
+        XCTAssertEqual(res.midiURL?.lastPathComponent, "voice-memo.mid")
+        XCTAssertEqual(res.musicXMLURL?.lastPathComponent, "voice-memo.musicxml")
+        XCTAssertEqual(res.proposals.first?.role, "bass")
+        XCTAssertTrue(VoiceMemoTranscriber.isSupportedAudioFile(URL(fileURLWithPath: "/tmp/memo.M4A")))
+        XCTAssertFalse(VoiceMemoTranscriber.isSupportedAudioFile(URL(fileURLWithPath: "/tmp/notes.txt")))
+    }
 }
