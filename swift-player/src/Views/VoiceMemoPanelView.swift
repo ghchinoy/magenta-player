@@ -85,7 +85,7 @@ struct VoiceMemoPanelView: View {
                     Button("Cancel") {
                         transcriber.cancel()
                     }
-                    .controlSize(.small)
+                    .controlSize(.regular)
                     .buttonStyle(.bordered)
                 }
             } else {
@@ -106,7 +106,7 @@ struct VoiceMemoPanelView: View {
                     Button("Choose File…") {
                         transcriber.pickAndTranscribe()
                     }
-                    .controlSize(.small)
+                    .controlSize(.regular)
                     .buttonStyle(.bordered)
                 }
             }
@@ -174,7 +174,7 @@ struct VoiceMemoPanelView: View {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(result.chords.joined(separator: " | "), forType: .string)
                     }
-                    .controlSize(.mini)
+                    .controlSize(.regular)
                     .buttonStyle(.bordered)
                 }
             }
@@ -194,7 +194,7 @@ struct VoiceMemoPanelView: View {
                         Label("Reveal", systemImage: "folder")
                             .font(.caption)
                     }
-                    .controlSize(.small)
+                    .controlSize(.regular)
                     .buttonStyle(.bordered)
                 }
                 Spacer()
@@ -205,7 +205,7 @@ struct VoiceMemoPanelView: View {
                         Label("Jam Prompt", systemImage: "sparkles")
                             .font(.caption)
                     }
-                    .controlSize(.small)
+                    .controlSize(.regular)
                     .buttonStyle(.bordered)
                     .tint(.accentColor)
                     .help("Load suggested accompaniment prompt into Magenta RealTime: \(firstProposal.prompt)")

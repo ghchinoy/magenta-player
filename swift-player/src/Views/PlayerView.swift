@@ -138,7 +138,7 @@ struct PlayerView: View {
                     Button("Download…") {
                         showingDownload = true
                     }
-                    .controlSize(.small)
+                    .controlSize(.regular)
                     .buttonStyle(.bordered)
                 }
                 .padding(.horizontal, 12)
@@ -332,7 +332,7 @@ private struct LiveMicSection: View {
                         systemImage: liveMicBridge.isRunning ? "stop.fill" : "mic.fill"
                     )
                 }
-                .controlSize(.small)
+                .controlSize(.regular)
                 .buttonStyle(.bordered)
                 .tint(liveMicBridge.isRunning ? .red : .accentColor)
             }
@@ -353,7 +353,8 @@ private struct LiveMicSection: View {
                 Spacer()
                 Toggle("Jam Magenta", isOn: $liveMicBridge.forwardToMagenta)
                     .toggleStyle(.checkbox)
-                    .controlSize(.small)
+                    .controlSize(.regular)
+                    .padding(.vertical, 2)
                     .help("Forward detected live mic MIDI notes into Magenta RealTime in addition to the CoreMIDI virtual port")
             }
 
@@ -406,7 +407,7 @@ private struct EarBridgeSection: View {
                 Button(earBridge.isEnabled ? "Disconnect" : "Connect") {
                     earBridge.toggle()
                 }
-                .controlSize(.small)
+                .controlSize(.regular)
                 .buttonStyle(.bordered)
             }
 
