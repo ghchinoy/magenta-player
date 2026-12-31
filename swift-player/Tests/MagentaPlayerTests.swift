@@ -271,4 +271,16 @@ final class PlayerManagerTests: XCTestCase {
         XCTAssertTrue(VoiceMemoTranscriber.isSupportedAudioFile(URL(fileURLWithPath: "/tmp/memo.M4A")))
         XCTAssertFalse(VoiceMemoTranscriber.isSupportedAudioFile(URL(fileURLWithPath: "/tmp/notes.txt")))
     }
+
+    func testModelDownloaderParsesSHA256SumsAndSanitizesAdapterCachePath() {
+        let sums = ModelDownloader.parseSHA256Sums("""
+        ABCD1234  adapters.safetensors
+        ef567890  adapter_config.json
+        """)
+        XCTAssertEqual(sums["adapters.safetensors"], "abcd1234")
+        XCTAssertEqual(sums["adapter_config.json"], "ef567890")
+
+        let dir = ModelDownloader.theoryAdapterCacheDir(repoID: "GH/gemma-4-e4b-music-theory-mlx")
+        XCTAssertTrue(dir.path.hasSuffix("magenta-riff/adapters/GH--gemma-4-e4b-music-theory-mlx"))
+    }
 }

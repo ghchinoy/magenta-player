@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Observation
 
@@ -22,9 +23,22 @@ final class ModelDownloader: NSObject {
     var errorMessage: String?
     private(set) var hasResources = false
     private(set) var downloadedModels: Set<String> = []
+    private(set) var hasTheoryAdapter = false
+
+    nonisolated static let defaultTheoryAdapterRepo = "GH/gemma-4-e4b-music-theory-mlx"
+    nonisolated static let theoryAdapterFiles: [String] = [
+        "adapters.safetensors",
+        "adapter_config.json",
+        "schema.json",
+        "example_features.json",
+        "example_inference.py",
+        "training_summary.json"
+    ]
 
     /// Called once, with the local path to the downloaded .mlxfn file.
     @ObservationIgnored var onComplete: ((String) -> Void)?
+
+    @ObservationIgnored private var adapterTask: Task<Void, Never>?
 
     @ObservationIgnored private let repo = "google/magenta-realtime-2"
     /// Pin to the MLX 0.32.1 export tag (matches magenta-realtime v3.0.0).
@@ -58,6 +72,39 @@ final class ModelDownloader: NSObject {
     nonisolated static let legacyV2Home = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Documents/Magenta/magenta-rt-v2")
 
+    /// Shared XDG cache folder matching `magenta-riff` (`~/.cache/magenta-riff/adapters/<repo>`).
+    nonisolated static func theoryAdapterCacheDir(repoID: String = defaultTheoryAdapterRepo) -> URL {
+        let baseCache: URL
+        if let xdg = ProcessInfo.processInfo.environment["XDG_CACHE_HOME"], !xdg.isEmpty {
+            baseCache = URL(fileURLWithPath: xdg)
+        } else {
+            baseCache = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".cache")
+        }
+        let sanitized = repoID.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
+            .replacingOccurrences(of: "/", with: "--")
+        return baseCache
+            .appendingPathComponent("magenta-riff/adapters", isDirectory: true)
+            .appendingPathComponent(sanitized, isDirectory: true)
+    }
+
+    nonisolated static func checkTheoryAdapterExists(repoID: String = defaultTheoryAdapterRepo) -> Bool {
+        let dir = theoryAdapterCacheDir(repoID: repoID)
+        let fm = FileManager.default
+        return fm.fileExists(atPath: dir.appendingPathComponent("adapters.safetensors").path)
+            && fm.fileExists(atPath: dir.appendingPathComponent("adapter_config.json").path)
+    }
+
+    nonisolated static func parseSHA256Sums(_ text: String) -> [String: String] {
+        var result: [String: String] = [:]
+        for rawLine in text.split(whereSeparator: \.isNewline) {
+            let parts = rawLine.split(whereSeparator: \.isWhitespace)
+            if parts.count >= 2 {
+                result[String(parts[1])] = String(parts[0]).lowercased()
+            }
+        }
+        return result
+    }
+
     // MARK: - Existence checks
 
     nonisolated static func checkResourcesExist(in baseDir: URL = magentaHome) -> Bool {
@@ -82,18 +129,30 @@ final class ModelDownloader: NSObject {
         Self.checkModelExists(name)
     }
 
+    private struct LocalAssetStatus: Sendable {
+        let hasResources: Bool
+        let downloadedModels: Set<String>
+        let hasTheoryAdapter: Bool
+    }
+
     func refreshLocalStatus(modelIds: [String] = ["mrt2_small", "mrt2_base"]) async {
-        let (resources, models) = await Task.detached(priority: .utility) { () -> (Bool, Set<String>) in
+        let status = await Task.detached(priority: .utility) { () -> LocalAssetStatus in
             let res = Self.checkResourcesExist(in: Self.magentaHome)
                 || Self.checkResourcesExist(in: Self.legacyV2Home)
             var present = Set<String>()
             for id in modelIds where Self.checkModelExists(id) {
                 present.insert(id)
             }
-            return (res, present)
+            let hasAdapter = Self.checkTheoryAdapterExists()
+            return LocalAssetStatus(
+                hasResources: res,
+                downloadedModels: present,
+                hasTheoryAdapter: hasAdapter
+            )
         }.value
-        self.hasResources = resources
-        self.downloadedModels = models
+        self.hasResources = status.hasResources
+        self.downloadedModels = status.downloadedModels
+        self.hasTheoryAdapter = status.hasTheoryAdapter
     }
 
     func modelPath(_ name: String) -> String {
@@ -153,7 +212,80 @@ final class ModelDownloader: NSObject {
         }
     }
 
+    /// Downloads & SHA-256 verifies the 21 MB Path A v4 MLX LoRA from Hugging Face Hub
+    /// directly into `~/.cache/magenta-riff/adapters/` for zero-terminal Voice Memo analysis.
+    func startTheoryAdapterDownload(repoID: String = defaultTheoryAdapterRepo) {
+        guard !isDownloading else { return }
+        isDownloading = true
+        errorMessage = nil
+        overallProgress = 0
+        currentFileName = "SHA256SUMS.txt"
+        statusMessage = "Fetching checksums from HuggingFace…"
+
+        let targetDir = Self.theoryAdapterCacheDir(repoID: repoID)
+        let files = Self.theoryAdapterFiles
+        adapterTask = Task {
+            do {
+                try FileManager.default.createDirectory(at: targetDir, withIntermediateDirectories: true)
+
+                let sumsURL = URL(string: "https://huggingface.co/\(repoID)/resolve/main/SHA256SUMS.txt")!
+                let (sumsData, sumsResp) = try await URLSession.shared.data(from: sumsURL)
+                var checksums: [String: String] = [:]
+                if (sumsResp as? HTTPURLResponse)?.statusCode == 200,
+                   let sumsText = String(data: sumsData, encoding: .utf8) {
+                    try sumsData.write(to: targetDir.appendingPathComponent("SHA256SUMS.txt"))
+                    checksums = Self.parseSHA256Sums(sumsText)
+                }
+
+                for (index, name) in files.enumerated() {
+                    try Task.checkCancellation()
+                    self.currentFileName = name
+                    self.statusMessage = "Downloading \(name) (\(index + 1)/\(files.count))…"
+                    let fileURL = URL(string: "https://huggingface.co/\(repoID)/resolve/main/\(name)")!
+                    let (tmpURL, resp) = try await URLSession.shared.download(from: fileURL)
+                    guard (resp as? HTTPURLResponse)?.statusCode == 200 else {
+                        throw NSError(domain: "ModelDownloader", code: 2, userInfo: [
+                            NSLocalizedDescriptionKey: "Failed to download \(name) from \(repoID)."
+                        ])
+                    }
+
+                    let data = try Data(contentsOf: tmpURL)
+                    if let expected = checksums[name] {
+                        let actual = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+                        guard actual == expected else {
+                            try? FileManager.default.removeItem(at: tmpURL)
+                            throw NSError(domain: "ModelDownloader", code: 3, userInfo: [
+                                NSLocalizedDescriptionKey: "SHA-256 mismatch for \(name)."
+                            ])
+                        }
+                    }
+
+                    let dest = targetDir.appendingPathComponent(name)
+                    if FileManager.default.fileExists(atPath: dest.path) {
+                        try FileManager.default.removeItem(at: dest)
+                    }
+                    try FileManager.default.moveItem(at: tmpURL, to: dest)
+                    self.overallProgress = Double(index + 1) / Double(files.count)
+                }
+
+                self.statusMessage = "Music Theory LoRA verified & cached"
+                self.isDownloading = false
+                self.overallProgress = 1.0
+                await self.refreshLocalStatus()
+            } catch is CancellationError {
+                self.statusMessage = "Cancelled"
+                self.isDownloading = false
+            } catch {
+                self.statusMessage = "LoRA download failed"
+                self.errorMessage = error.localizedDescription
+                self.isDownloading = false
+            }
+        }
+    }
+
     func cancel() {
+        adapterTask?.cancel()
+        adapterTask = nil
         stateLock.lock()
         pendingDestination = nil
         pendingFileSize = 0

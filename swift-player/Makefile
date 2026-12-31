@@ -111,9 +111,11 @@ build-swift: ensure-mrt2
 	@cp "$(INFO_PLIST)" "$(APP_BUNDLE)/Contents/Info.plist"
 	@cp "$(SELF_DIR)/Resources/about-logo.png" "$(APP_BUNDLE)/Contents/Resources/"
 	@cp "$(SELF_DIR)/Resources/AppIcon.icns"   "$(APP_BUNDLE)/Contents/Resources/"
+	@rm -f "$(APP_MACOS)/magenta-riff"
 	@if [ -x "$(SELF_DIR)/../riff-cli/bin/magenta-riff" ]; then \
-		cp "$(SELF_DIR)/../riff-cli/bin/magenta-riff" "$(APP_MACOS)/magenta-riff"; \
-		chmod +x "$(APP_MACOS)/magenta-riff"; \
+		mkdir -p "$(APP_BUNDLE)/Contents/Helpers"; \
+		cp "$(SELF_DIR)/../riff-cli/bin/magenta-riff" "$(APP_BUNDLE)/Contents/Helpers/magenta-riff"; \
+		chmod +x "$(APP_BUNDLE)/Contents/Helpers/magenta-riff"; \
 	fi
 	@echo ""
 	@echo "Build complete:"

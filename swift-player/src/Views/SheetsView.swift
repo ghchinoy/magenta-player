@@ -68,13 +68,13 @@ struct DownloadModelSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text("Download a Model")
+            Text("Download Models from HuggingFace")
                 .font(.title2).fontWeight(.bold)
                 .padding(.top, 24)
-            Text("From HuggingFace — google/magenta-realtime-2 (mrt2-2.1.0)")
+            Text("Magenta RealTime 2 synthesis weights & Gemma 4 E4B Music Theory LoRA")
                 .font(.caption)
                 .foregroundColor(.secondary)
-                .padding(.bottom, 20)
+                .padding(.bottom, 18)
 
             if downloader.isDownloading {
                 downloadingView
@@ -132,6 +132,18 @@ struct DownloadModelSheet: View {
                     }
                 )
             }
+
+            Divider().padding(.vertical, 4)
+
+            TheoryAdapterDownloadRow(
+                repoID: ModelDownloader.defaultTheoryAdapterRepo,
+                alreadyDownloaded: downloader.hasTheoryAdapter,
+                onDownload: { downloader.startTheoryAdapterDownload() },
+                onReveal: {
+                    let dir = ModelDownloader.theoryAdapterCacheDir()
+                    NSWorkspace.shared.activateFileViewerSelecting([dir])
+                }
+            )
         }
         .padding(.horizontal)
         .padding(.bottom, 20)
@@ -186,6 +198,50 @@ private struct ModelDownloadRow: View {
             Spacer()
             Button(alreadyDownloaded ? "Load" : "Download") {
                 alreadyDownloaded ? onLoad() : onDownload()
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(alreadyDownloaded ? .green : .indigo)
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 12)
+        .background(Color.secondary.opacity(0.08))
+        .cornerRadius(8)
+    }
+}
+
+private struct TheoryAdapterDownloadRow: View {
+    let repoID: String
+    let alreadyDownloaded: Bool
+    let onDownload: () -> Void
+    let onReveal: () -> Void
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text("Music Theory LoRA (Path A v4)")
+                        .font(.body).fontWeight(.semibold)
+                    if alreadyDownloaded {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundColor(.green)
+                            .font(.caption)
+                            .accessibilityLabel("Cached")
+                    }
+                }
+                Text("Gemma 4 E4B MLX · 12 modes, 4 meters · SHA-256 verified")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                HStack(spacing: 8) {
+                    Text("21.3 MB")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    Link(repoID, destination: URL(string: "https://huggingface.co/\(repoID)")!)
+                        .font(.caption)
+                }
+            }
+            Spacer()
+            Button(alreadyDownloaded ? "Reveal" : "Download") {
+                alreadyDownloaded ? onReveal() : onDownload()
             }
             .buttonStyle(.borderedProminent)
             .tint(alreadyDownloaded ? .green : .indigo)

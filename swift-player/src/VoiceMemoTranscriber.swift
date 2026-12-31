@@ -240,6 +240,8 @@ final class VoiceMemoTranscriber {
         var candidates: [String] = []
 
         if let dir = bundleExecutableDir {
+            // Canonical macOS bundle layout: Contents/Helpers/magenta-riff
+            candidates.append(dir.appendingPathComponent("../Helpers/magenta-riff").standardized.path)
             candidates.append(dir.appendingPathComponent("magenta-riff").path)
             // Monorepo dev builds inside swift-player/.build/
             candidates.append(dir.appendingPathComponent("../../../../riff-cli/bin/magenta-riff").standardized.path)
