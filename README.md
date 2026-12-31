@@ -4,7 +4,7 @@ Native macOS (Apple Silicon) desktop and command-line players for [Magenta RealT
 
 > **Note on Magenta RT3 (A2A):** Both players use upstream `v3.0.0` for MRT2 text/MIDI synthesis (unlocking MLX `0.32.1` and TFLite XNNPACK 10–150× faster prompt encoding). Native MRT3 audio-to-audio accompaniment (`mrt3_base`) is tracked separately for when upstream extracts A2A inference into `magentart::core`.
 
-<img width="959" height="849" alt="Magenta Swift Player native macOS interface showing style prompt, guidance sliders, stereo waveform, and real-time performance metrics" src="https://github.com/user-attachments/assets/ce5d32cd-9056-4e72-96db-af1a4c332c6a" />
+<img width="1072" height="672" alt="image" src="https://github.com/user-attachments/assets/83bffc71-dd20-4184-a911-ac1ecebbad9f" alt="Magenta Swift Player native macOS interface showing style prompt, guidance sliders, stereo waveform, and real-time performance metrics" />
 
 <img width="1113" height="649" alt="Magenta Rust Player interactive terminal dashboard showing transformer latency sparkline and live PCM oscilloscope" src="https://github.com/user-attachments/assets/f1f011cc-dbb1-47d0-8e21-9009ba83fc22" />
 
