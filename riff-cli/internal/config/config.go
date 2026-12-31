@@ -29,6 +29,9 @@ const (
 
 	// DefaultEscalateThreshold is the calibrated confidence floor below which auto mode escalates to Gemini.
 	DefaultEscalateThreshold = 0.78
+
+	// DefaultEarPrefilter enables Ear v3 adaptive percussive-ratio HPSS gating.
+	DefaultEarPrefilter = "auto"
 )
 
 // Config holds resolved runtime settings across CLI flags, env vars, XDG config, and defaults.
@@ -44,6 +47,7 @@ type Config struct {
 	SpecializerDir     string  `json:"specializer_dir" mapstructure:"specializer_dir"`
 	SpecializerAdapter string  `json:"specializer_adapter" mapstructure:"specializer_adapter"`
 	AnalyzeBackend     string  `json:"analyze_backend" mapstructure:"analyze_backend"`
+	EarPrefilter       string  `json:"ear_prefilter" mapstructure:"ear_prefilter"`
 	EscalateThreshold  float64 `json:"escalate_threshold" mapstructure:"escalate_threshold"`
 	JSONOutput         bool    `json:"json_output" mapstructure:"json"`
 	NoColor            bool    `json:"no_color" mapstructure:"no_color"`
@@ -113,14 +117,22 @@ func DetectSpecializerDir() string {
 	return ""
 }
 
-// DetectSpecializerAdapter locates the promoted Path A 2-epoch MLX LoRA adapter directory.
+// DetectSpecializerAdapter locates the promoted Path A MLX LoRA adapter directory,
+// preferring v4 (Ear v3 + Corpus v4) and falling back to v3 then v2.
 func DetectSpecializerAdapter(specializerDir string) string {
 	if strings.TrimSpace(specializerDir) == "" {
 		return ""
 	}
-	candidate := filepath.Join(specializerDir, ".run", "rung4_lora", "path_a_symbolic_2ep")
-	if info, err := os.Stat(filepath.Join(candidate, "adapters.safetensors")); err == nil && !info.IsDir() {
-		return candidate
+	candidates := []string{
+		"path_a_symbolic_v4",
+		"path_a_symbolic_v3",
+		"path_a_symbolic_2ep",
+	}
+	for _, name := range candidates {
+		candidate := filepath.Join(specializerDir, ".run", "rung4_lora", name)
+		if info, err := os.Stat(filepath.Join(candidate, "adapters.safetensors")); err == nil && !info.IsDir() {
+			return candidate
+		}
 	}
 	return ""
 }
@@ -142,6 +154,7 @@ func Load(v *viper.Viper, explicitConfigFile string) (*Config, error) {
 	v.SetDefault("specializer_dir", detectedSpecDir)
 	v.SetDefault("specializer_adapter", DetectSpecializerAdapter(detectedSpecDir))
 	v.SetDefault("analyze_backend", DefaultAnalyzeBackend)
+	v.SetDefault("ear_prefilter", DefaultEarPrefilter)
 	v.SetDefault("escalate_threshold", DefaultEscalateThreshold)
 
 	cfgPath := explicitConfigFile
@@ -180,6 +193,7 @@ func Load(v *viper.Viper, explicitConfigFile string) (*Config, error) {
 		SpecializerDir:     specDir,
 		SpecializerAdapter: specAdapter,
 		AnalyzeBackend:     v.GetString("analyze_backend"),
+		EarPrefilter:       v.GetString("ear_prefilter"),
 		EscalateThreshold:  v.GetFloat64("escalate_threshold"),
 		JSONOutput:         v.GetBool("json"),
 		NoColor:            v.GetBool("no_color") || os.Getenv("NO_COLOR") != "" || os.Getenv("MAGENTA_RIFF_NO_TUI") != "",

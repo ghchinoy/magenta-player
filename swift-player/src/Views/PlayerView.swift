@@ -136,19 +136,12 @@ struct PlayerView: View {
                 // Performance metrics (isolated @Observable telemetry observer)
                 PerformanceSection(telemetry: playerManager.telemetry)
 
-                // MIDI sources (visible when connected)
-                if !playerManager.state.midiSources.isEmpty {
-                    Divider()
-                    VStack(spacing: 4) {
-                        Text("MIDI Sources").font(.headline)
-                        ForEach(playerManager.state.midiSources, id: \.self) { _ in
-                            Text("Connected MIDI Source")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                    }
-                    .padding(.horizontal)
-                }
+                // Live 40 ms Audio-to-MIDI Bridge (music-specializer WebSocket + CoreMIDI)
+                Divider()
+                EarBridgeSection(
+                    earBridge: playerManager.earBridge,
+                    midiSourceNames: playerManager.state.midiSourceNames
+                )
             }
             .padding(.bottom, 20)
             .frame(maxWidth: 900)
@@ -185,6 +178,69 @@ struct PlayerView: View {
 }
 
 // MARK: - Isolated telemetry sub-views
+
+private struct EarBridgeSection: View {
+    @Bindable var earBridge: EarBridgeClient
+    let midiSourceNames: [String]
+
+    private var statusColor: Color {
+        switch earBridge.status {
+        case .connected: return .green
+        case .connecting, .reconnecting: return .orange
+        case .disconnected: return .secondary
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(statusColor)
+                    .frame(width: 8, height: 8)
+                Text("Ear Bridge (40 ms MIDI)")
+                    .font(.headline)
+                Text(earBridge.status.label)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                Spacer()
+                if earBridge.eventsReceived > 0 {
+                    Text("\(earBridge.eventsReceived) ev")
+                        .font(.caption.monospacedDigit())
+                        .foregroundColor(.secondary)
+                }
+                Button(earBridge.isEnabled ? "Disconnect" : "Connect") {
+                    earBridge.toggle()
+                }
+                .controlSize(.small)
+            }
+
+            HStack(spacing: 8) {
+                TextField("ws://127.0.0.1:8765", text: $earBridge.endpointURL)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(.caption, design: .monospaced))
+                    .disabled(earBridge.isEnabled)
+                    .accessibilityLabel("Ear Bridge WebSocket URL")
+                Text(earBridge.activeNotesDisplay)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundColor(earBridge.activeNotes.isEmpty ? .secondary : .accentColor)
+                    .frame(minWidth: 96, alignment: .trailing)
+            }
+
+            if let phrase = earBridge.lastPhraseSummary {
+                Text("Last phrase: \(phrase)")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+            }
+
+            if !midiSourceNames.isEmpty {
+                Text("CoreMIDI: \(midiSourceNames.joined(separator: ", "))")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+            }
+        }
+        .padding(.horizontal)
+    }
+}
 
 private struct AudioLevelsSection: View {
     var telemetry: TelemetryStore

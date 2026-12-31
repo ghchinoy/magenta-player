@@ -25,22 +25,25 @@ type RiffPlan struct {
 // SymbolicOutput carries local Assistive Ear + Path A LoRA symbolic artifacts
 // (MRT2-playable .mid, ABC notation, MusicXML, and timing telemetry).
 type SymbolicOutput struct {
-	Tonic           string   `json:"tonic"`
-	Mode            string   `json:"mode"`
-	Chords          []string `json:"chords"`
-	NoteCount       int      `json:"note_count"`
-	ModelConfidence float64  `json:"model_confidence"`
-	ScaleAdherence  float64  `json:"scale_adherence"`
-	EarEngine       string   `json:"ear_engine"`
-	EarLatencyMS    float64  `json:"ear_latency_ms"`
-	LLMLatencyMS    float64  `json:"llm_latency_ms"`
-	TotalLatencyMS  float64  `json:"total_latency_ms"`
-	AdapterPath     string   `json:"adapter_path,omitempty"`
-	ABC             string   `json:"abc,omitempty"`
-	MIDIPath        string   `json:"midi_path,omitempty"`
-	ABCPath         string   `json:"abc_path,omitempty"`
-	MusicXMLPath    string   `json:"musicxml_path,omitempty"`
-	MRT2Command     string   `json:"mrt2_command,omitempty"`
+	Tonic               string   `json:"tonic"`
+	Mode                string   `json:"mode"`
+	Chords              []string `json:"chords"`
+	NoteCount           int      `json:"note_count"`
+	ModelConfidence     float64  `json:"model_confidence"`
+	ScaleAdherence      float64  `json:"scale_adherence"`
+	EarEngine           string   `json:"ear_engine"`
+	EarPrefilter        string   `json:"ear_prefilter,omitempty"`
+	EarAppliedPrefilter string   `json:"ear_applied_prefilter,omitempty"`
+	EarPercussiveRatio  *float64 `json:"ear_percussive_ratio,omitempty"`
+	EarLatencyMS        float64  `json:"ear_latency_ms"`
+	LLMLatencyMS        float64  `json:"llm_latency_ms"`
+	TotalLatencyMS      float64  `json:"total_latency_ms"`
+	AdapterPath         string   `json:"adapter_path,omitempty"`
+	ABC                 string   `json:"abc,omitempty"`
+	MIDIPath            string   `json:"midi_path,omitempty"`
+	ABCPath             string   `json:"abc_path,omitempty"`
+	MusicXMLPath        string   `json:"musicxml_path,omitempty"`
+	MRT2Command         string   `json:"mrt2_command,omitempty"`
 }
 
 // SongSection describes a timestamped structural section of the input track.

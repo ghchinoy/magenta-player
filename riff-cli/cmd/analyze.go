@@ -21,6 +21,7 @@ var (
 	analyzeStyleFocus        string
 	analyzeOutPath           string
 	analyzeBackend           string
+	analyzePrefilter         string
 	analyzeEscalateThreshold float64
 	analyzeNoLLM             bool
 	analyzeMIDIOut           string
@@ -71,12 +72,17 @@ inference (--backend gemini).`,
 		if !cmd.Flags().Changed("escalate-threshold") {
 			threshold = app.Config.EscalateThreshold
 		}
+		prefilter := analyzePrefilter
+		if !cmd.Flags().Changed("prefilter") {
+			prefilter = app.Config.EarPrefilter
+		}
 
 		if analyzeDryRun {
 			preview := map[string]any{
 				"dry_run":             true,
 				"input":               probe,
 				"analyze_backend":     backend,
+				"ear_prefilter":       prefilter,
 				"escalate_threshold":  threshold,
 				"specializer_dir":     app.Config.SpecializerDir,
 				"specializer_adapter": app.Config.SpecializerAdapter,
@@ -92,7 +98,7 @@ inference (--backend gemini).`,
 			pal := app.Palette
 			fmt.Println(pal.Accent.Render("Dry-run: analyze"))
 			fmt.Printf("  %s %s (%.2fs, %d Hz, %d ch)\n", pal.Muted.Render("Input:  "), inputPath, probe.DurationSeconds, probe.SampleRate, probe.Channels)
-			fmt.Printf("  %s %s (fallback: %s via %s)\n", pal.Muted.Render("Backend:"), backend, app.Config.GenAIModel, app.Config.ResolvedBackend())
+			fmt.Printf("  %s %s (prefilter=%s, fallback: %s via %s)\n", pal.Muted.Render("Backend:"), backend, prefilter, app.Config.GenAIModel, app.Config.ResolvedBackend())
 			fmt.Printf("  %s %d proposal(s)\n", pal.Muted.Render("Limit:  "), analyzeLimit)
 			return nil
 		}
@@ -121,6 +127,7 @@ inference (--backend gemini).`,
 			Local: analyzer.LocalRequest{
 				AudioPath:         wavPath,
 				Engine:            "fast_yin_40ms",
+				Prefilter:         prefilter,
 				AdapterPath:       app.Config.SpecializerAdapter,
 				NoLLM:             analyzeNoLLM,
 				EscalateThreshold: threshold,
@@ -165,6 +172,7 @@ func init() {
 	analyzeCmd.Flags().StringVar(&analyzeStyleFocus, "focus", "", "Optional musical vibe or genre direction to prioritize")
 	analyzeCmd.Flags().StringVar(&analyzeOutPath, "out", "", "Optional path to write the structured RiffPlan JSON")
 	analyzeCmd.Flags().StringVar(&analyzeBackend, "backend", "auto", "Analysis backend: auto (local-first + Gemini escalation), local, or gemini")
+	analyzeCmd.Flags().StringVar(&analyzePrefilter, "prefilter", "auto", "Ear DSP pre-filter: auto (adaptive percussive HPSS gate), hpss, or none")
 	analyzeCmd.Flags().Float64Var(&analyzeEscalateThreshold, "escalate-threshold", 0.78, "Confidence floor below which auto mode escalates to Gemini")
 	analyzeCmd.Flags().BoolVar(&analyzeNoLLM, "no-llm", false, "Skip local Gemma 4 LoRA and use deterministic Assistive Ear only")
 	analyzeCmd.Flags().StringVar(&analyzeMIDIOut, "midi-out", "", "Optional path to also export MRT2-playable .mid file")
@@ -198,16 +206,40 @@ func renderPlanHuman(plan *analyzer.RiffPlan) {
 	fmt.Printf("  %s\n", plan.Summary)
 	fmt.Printf("  %s %.0f BPM | %s | %s\n", pal.Muted.Render("Groove:"), plan.TempoBPM, plan.Meter, plan.KeyOrMode)
 	if plan.Backend != "" {
+		gateBadge := pal.Pass.Render("LOCAL")
 		escTag := ""
 		if plan.Escalated {
-			escTag = fmt.Sprintf(" (escalated: %s)", plan.EscalationReason)
+			gateBadge = pal.Warn.Render("ESCALATED")
+			escTag = fmt.Sprintf(" (%s)", plan.EscalationReason)
+		} else if plan.NeedsEscalation {
+			gateBadge = pal.Warn.Render("LOW-CONF")
+			if plan.EscalationReason != "" {
+				escTag = fmt.Sprintf(" (%s)", plan.EscalationReason)
+			}
 		} else if plan.EscalationReason != "" {
 			escTag = fmt.Sprintf(" (%s)", plan.EscalationReason)
 		}
-		fmt.Printf("  %s %s (confidence=%.2f)%s\n", pal.Muted.Render("Engine:"), plan.Backend, plan.Confidence, escTag)
+		fmt.Printf("  %s %s %s (confidence=%.2f)%s\n", pal.Muted.Render("Engine:"), gateBadge, plan.Backend, plan.Confidence, escTag)
 	}
 	fmt.Printf("  %s %s\n", pal.Muted.Render("Open:  "), strings.Join(plan.OpenBands, ", "))
 	if plan.Symbolic != nil {
+		if plan.Symbolic.EarEngine != "" {
+			prefInfo := plan.Symbolic.EarPrefilter
+			if plan.Symbolic.EarAppliedPrefilter != "" && plan.Symbolic.EarAppliedPrefilter != prefInfo {
+				prefInfo = fmt.Sprintf("%s->%s", prefInfo, plan.Symbolic.EarAppliedPrefilter)
+			}
+			percInfo := ""
+			if plan.Symbolic.EarPercussiveRatio != nil {
+				percInfo = fmt.Sprintf(", perc=%.2f", *plan.Symbolic.EarPercussiveRatio)
+			}
+			adapterLabel := filepath.Base(plan.Symbolic.AdapterPath)
+			if adapterLabel == "." || adapterLabel == "" {
+				adapterLabel = "ear-only"
+			}
+			fmt.Printf("  %s %s (prefilter=%s%s, ear=%.0fms, lora=%.0fms, adapter=%s)\n",
+				pal.Muted.Render("Ear:   "), plan.Symbolic.EarEngine, prefInfo, percInfo,
+				plan.Symbolic.EarLatencyMS, plan.Symbolic.LLMLatencyMS, adapterLabel)
+		}
 		if len(plan.Symbolic.Chords) > 0 {
 			fmt.Printf("  %s %s (%d notes, scale adherence=%.0f%%)\n",
 				pal.Muted.Render("Chords:"), strings.Join(plan.Symbolic.Chords, " - "),

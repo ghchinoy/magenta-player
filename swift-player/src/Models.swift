@@ -43,6 +43,7 @@ struct PlayerState {
     var audioLevels: (left: Float, right: Float) = (0.0, 0.0)
     var metrics: EngineMetrics?
     var midiSources: [MIDIEndpointRef] = []
+    var midiSourceNames: [String] = []
 
     /// True only when inference is running AND audio is flowing (not bypassed).
     var isGenerating: Bool { isPlaying && !isPaused }

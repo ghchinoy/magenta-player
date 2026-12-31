@@ -22,6 +22,7 @@ var ErrSpecializerUnavailable = errors.New("local music-specializer backend unav
 type LocalRequest struct {
 	AudioPath         string
 	Engine            string
+	Prefilter         string
 	BPM               float64
 	AdapterPath       string
 	NoLLM             bool
@@ -98,6 +99,16 @@ func (c *LocalClient) AnalyzeLocal(ctx context.Context, req LocalRequest) (*Riff
 	args := []string{"-m", "workers.transcribe_local", absAudio}
 	if req.Engine != "" {
 		args = append(args, "--engine", req.Engine)
+	}
+	prefilter := strings.ToLower(strings.TrimSpace(req.Prefilter))
+	if prefilter == "" {
+		prefilter = config.DefaultEarPrefilter
+	}
+	switch prefilter {
+	case "auto", "hpss", "none":
+		args = append(args, "--prefilter", prefilter)
+	default:
+		return nil, fmt.Errorf("invalid ear prefilter %q (expected auto, hpss, or none)", req.Prefilter)
 	}
 	if req.BPM > 0 {
 		args = append(args, "--bpm", strconv.FormatFloat(req.BPM, 'f', 1, 64))

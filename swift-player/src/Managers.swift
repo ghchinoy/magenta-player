@@ -323,9 +323,12 @@ final class PlayerManager {
 
     let telemetry = TelemetryStore()
     let waveform = WaveformBuffer()
+    let earBridge = EarBridgeClient()
+    var activeMIDINotes: Set<UInt8> = []
 
     @ObservationIgnored private var handle: EngineHandle?
     @ObservationIgnored private let audioEngine = AudioEngineManager()
+    @ObservationIgnored private let coreMIDI = CoreMIDIReceiver()
     @ObservationIgnored private let levels = LevelTracker()
     @ObservationIgnored private let lifecycle = LifecycleBag()
     @ObservationIgnored private var loadGeneration: UInt64 = 0
@@ -335,11 +338,25 @@ final class PlayerManager {
         // Lightweight init: defer C++ RealtimeRunner construction, CoreAudio
         // HAL startup, and FileManager checks off the main actor until after
         // the first SwiftUI frame renders (`bootstrap()`).
+        wireEarBridgeCallbacks()
     }
 
     deinit {
         lifecycle.cancelAll()
+        coreMIDI.stop()
         audioEngine.stopAndTeardown()
+    }
+
+    private func wireEarBridgeCallbacks() {
+        earBridge.onNoteOn = { [weak self] note in
+            self?.setNoteOn(note)
+        }
+        earBridge.onNoteOff = { [weak self] note in
+            self?.setNoteOff(note)
+        }
+        earBridge.onAllNotesOff = { [weak self] in
+            self?.allNotesOff()
+        }
     }
 
     // MARK: - Async launch bootstrap (quick-bounce safe)
@@ -357,7 +374,41 @@ final class PlayerManager {
             audio.configureAndStart(handle: engineHandle, levels: levels, waveform: waveform)
         }.value
 
+        startCoreMIDIListener()
         await restoreLastModel()
+    }
+
+    private func startCoreMIDIListener() {
+        let (endpoints, names) = coreMIDI.start(
+            onMessage: { [weak self] msg in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    switch msg {
+                    case .noteOn(let note, _):
+                        self.setNoteOn(note)
+                    case .noteOff(let note):
+                        self.setNoteOff(note)
+                    case .allNotesOff:
+                        self.allNotesOff()
+                    default:
+                        break
+                    }
+                }
+            },
+            onTopologyChanged: { [weak self] in
+                Task { @MainActor [weak self] in
+                    self?.refreshMIDISources()
+                }
+            }
+        )
+        state.midiSources = endpoints
+        state.midiSourceNames = names
+    }
+
+    func refreshMIDISources() {
+        let (endpoints, names) = coreMIDI.refreshSources()
+        state.midiSources = endpoints
+        state.midiSourceNames = names
     }
 
     private func ensureEngineHandle() async -> EngineHandle? {
@@ -531,11 +582,37 @@ final class PlayerManager {
 
     func stop() {
         guard let engineHandle = handle else { return }
+        allNotesOff()
         magentart_stop(engineHandle.ref)
         magentart_set_bypass(engineHandle.ref, true)
         state.isPlaying = false
         state.isPaused = false
         stopMetricsTimer()
+    }
+
+    // MARK: - Live MIDI note conditioning (Ear Bridge WS + CoreMIDI)
+
+    func setNoteOn(_ note: UInt8) {
+        let clamped = min(note, 127)
+        activeMIDINotes.insert(clamped)
+        guard let ref = handle?.ref else { return }
+        magentart_set_note_on(ref, Int32(clamped))
+    }
+
+    func setNoteOff(_ note: UInt8) {
+        let clamped = min(note, 127)
+        activeMIDINotes.remove(clamped)
+        guard let ref = handle?.ref else { return }
+        magentart_set_note_off(ref, Int32(clamped))
+    }
+
+    func allNotesOff() {
+        let held = activeMIDINotes
+        activeMIDINotes.removeAll()
+        guard let ref = handle?.ref else { return }
+        for note in held {
+            magentart_set_note_off(ref, Int32(note))
+        }
     }
 
     func smartToggle() {

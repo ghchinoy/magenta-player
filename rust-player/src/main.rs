@@ -17,6 +17,7 @@ mod config;
 mod ffi;
 mod midi;
 mod tui;
+mod ws_midi;
 
 use crate::cli::{Cli, Commands, PlayArgs};
 use crate::config::{expand_tilde, load_config, resolve_resources_path, AppConfig};
@@ -101,6 +102,18 @@ fn run_player(config: AppConfig, args: PlayArgs) {
         })
     });
 
+    // Validate --midi-ws URI early as well.
+    let ws_midi_endpoint = args.midi_ws.as_deref().map(|raw_uri| {
+        ws_midi::WsEndpoint::parse(raw_uri).unwrap_or_else(|err| {
+            eprintln!("❌ Error: {}", err);
+            std::process::exit(1);
+        })
+    });
+    let ws_midi_opts = ws_midi::WsMidiOptions {
+        transpose: args.midi_transpose,
+        channel: args.midi_channel,
+    };
+
     // Snapshot the effective (CLI-over-config-merged) settings as a complete
     // AppConfig. The TUI's explicit "save" key (S) updates the live-adjustable
     // fields on a clone of this and writes it back to config.toml, so a save
@@ -143,6 +156,12 @@ fn run_player(config: AppConfig, args: PlayArgs) {
             seq.initial_bpm,
             seq.duration_secs(),
             midi_loop
+        );
+    }
+    if let Some(ref ep) = ws_midi_endpoint {
+        println!(
+            "MIDI Bridge: {} (40ms WebSocket, transpose={:+}, cfg_notes={:.1})",
+            ep.uri, ws_midi_opts.transpose, cfg_notes
         );
     }
     if record {
@@ -274,11 +293,23 @@ fn run_player(config: AppConfig, args: PlayArgs) {
         midi::spawn_midi_player(Arc::clone(&runner), seq, midi_loop)
     });
 
+    // 8c. Start live 40ms WebSocket Audio-to-MIDI bridge subscriber if --midi-ws was provided.
+    let ws_midi_handle = ws_midi_endpoint.map(|ep| {
+        println!(
+            "✓ WebSocket MIDI bridge connecting: {} (cfg_notes={:.1})",
+            ep.uri, cfg_notes
+        );
+        ws_midi::spawn_ws_midi_client(Arc::clone(&runner), ep, ws_midi_opts)
+    });
+
     // 9. If --record was requested, capture a fixed-length clip and exit.
     //    Pulls from the engine's internal recording buffer at native 48kHz,
     //    independent of whatever rate the live CPAL output fell back to.
     if record {
         audio::record_to_wav(&runner, &output_dir, record_seconds);
+        if let Some(handle) = ws_midi_handle {
+            handle.stop();
+        }
         if let Some(handle) = midi_handle {
             handle.stop();
         }
@@ -297,6 +328,7 @@ fn run_player(config: AppConfig, args: PlayArgs) {
             audio_format_line,
             audio_consumer,
             midi_handle.as_ref(),
+            ws_midi_handle.as_ref(),
         );
     } else {
         println!("\n[INFO] Playback running. Press Ctrl+C to stop.");
@@ -314,6 +346,9 @@ fn run_player(config: AppConfig, args: PlayArgs) {
         }
     }
 
+    if let Some(handle) = ws_midi_handle {
+        handle.stop();
+    }
     if let Some(handle) = midi_handle {
         handle.stop();
     }

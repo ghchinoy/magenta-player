@@ -35,6 +35,7 @@ func (s *stubCloudAnalyzer) Analyze(_ context.Context, req Request) (*RiffPlan, 
 }
 
 func TestLocalClient_AnalyzeLocal(t *testing.T) {
+	percRatio := 0.34
 	wantPlan := &RiffPlan{
 		Summary:    "Local Path A analysis",
 		TempoBPM:   120,
@@ -43,9 +44,12 @@ func TestLocalClient_AnalyzeLocal(t *testing.T) {
 		Backend:    "local-gemma4-lora-path-a",
 		Confidence: 0.96,
 		Symbolic: &SymbolicOutput{
-			Tonic:    "C",
-			Mode:     "nahawand",
-			MIDIPath: "/tmp/out.mid",
+			Tonic:               "C",
+			Mode:                "nahawand",
+			EarPrefilter:        "auto",
+			EarAppliedPrefilter: "hpss",
+			EarPercussiveRatio:  &percRatio,
+			MIDIPath:            "/tmp/out.mid",
 		},
 	}
 	encoded, err := json.Marshal(wantPlan)
@@ -57,7 +61,7 @@ func TestLocalClient_AnalyzeLocal(t *testing.T) {
 	client := &LocalClient{
 		specializerDir: "/opt/music-specializer",
 		pythonBin:      "/opt/music-specializer/.venv/bin/python",
-		adapterPath:    "/opt/music-specializer/.run/rung4_lora/path_a_symbolic_2ep",
+		adapterPath:    "/opt/music-specializer/.run/rung4_lora/path_a_symbolic_v4",
 		runCmd: func(_ context.Context, _ string, _ []string, _ string, args ...string) ([]byte, []byte, error) {
 			gotArgs = append([]string(nil), args...)
 			// Simulate prefix log noise before JSON object.
@@ -68,6 +72,7 @@ func TestLocalClient_AnalyzeLocal(t *testing.T) {
 	got, err := client.AnalyzeLocal(t.Context(), LocalRequest{
 		AudioPath:         "phrase.wav",
 		Engine:            "fast_yin_40ms",
+		Prefilter:         "auto",
 		BPM:               120,
 		EscalateThreshold: 0.78,
 		MaxRiffs:          3,
@@ -80,10 +85,17 @@ func TestLocalClient_AnalyzeLocal(t *testing.T) {
 		t.Errorf("AnalyzeLocal(phrase.wav) mismatch (-want +got):\n%s", diff)
 	}
 	joined := strings.Join(gotArgs, " ")
-	for _, wantFlag := range []string{"-m workers.transcribe_local", "--engine fast_yin_40ms", "--adapter-path", "--midi-out"} {
+	for _, wantFlag := range []string{"-m workers.transcribe_local", "--engine fast_yin_40ms", "--prefilter auto", "--adapter-path", "--midi-out"} {
 		if !strings.Contains(joined, wantFlag) {
 			t.Errorf("AnalyzeLocal args %q missing expected flag %q", joined, wantFlag)
 		}
+	}
+
+	if _, err := client.AnalyzeLocal(t.Context(), LocalRequest{
+		AudioPath: "phrase.wav",
+		Prefilter: "invalid-mode",
+	}); err == nil {
+		t.Errorf("AnalyzeLocal(invalid-mode) expected error, got nil")
 	}
 }
 

@@ -122,4 +122,44 @@ final class PlayerManagerTests: XCTestCase {
         let resolved = PlayerManager.resolveResourcesDir(for: modelURL)
         XCTAssertEqual(resolved, tmp.appendingPathComponent("resources").path)
     }
+
+    func testEarBridgeParsesWebMIDIAndPhraseCompleteMessages() {
+        let ready = EarBridgeMessage.parse(#"{"type":"ready","protocol_version":1,"midi_port":"Music Specializer Ear"}"#)
+        XCTAssertEqual(ready, .ready(protocolVersion: 1, midiPort: "Music Specializer Ear"))
+
+        let noteOn = EarBridgeMessage.parse(#"{"type":"midi_event","midi_bytes":[144,62,88]}"#)
+        XCTAssertEqual(noteOn, .noteOn(note: 62, velocity: 88))
+
+        let velZeroOff = EarBridgeMessage.parse(#"{"type":"midi_event","midi_bytes":[144,62,0]}"#)
+        XCTAssertEqual(velZeroOff, .noteOff(note: 62))
+
+        let explicitOff = EarBridgeMessage.parse(#"{"type":"midi_event","midi_bytes":[128,65,0]}"#)
+        XCTAssertEqual(explicitOff, .noteOff(note: 65))
+
+        let cc123 = EarBridgeMessage.parse(#"{"type":"midi_event","midi_bytes":[176,123,0]}"#)
+        XCTAssertEqual(cc123, .allNotesOff)
+
+        let phrase = EarBridgeMessage.parse(#"{"type":"phrase_complete","phrase_id":"take-1","transcript":{"notes":[{},{}]}}"#)
+        XCTAssertEqual(phrase, .phraseComplete(phraseId: "take-1", noteCount: 2))
+
+        XCTAssertNil(EarBridgeMessage.parse("not-json"))
+    }
+
+    func testEarBridgeClientDispatchesNoteEventsToPlayerManager() {
+        sut.earBridge.handleMessage(.ready(protocolVersion: 1, midiPort: "null"))
+        XCTAssertEqual(sut.earBridge.status, .connected)
+
+        sut.earBridge.handleMessage(.noteOn(note: 62, velocity: 90))
+        sut.earBridge.handleMessage(.noteOn(note: 66, velocity: 82))
+        XCTAssertEqual(sut.activeMIDINotes, Set([62, 66]))
+        XCTAssertEqual(sut.earBridge.activeNotesDisplay, "D4 F#4")
+        XCTAssertEqual(sut.earBridge.eventsReceived, 2)
+
+        sut.earBridge.handleMessage(.noteOff(note: 62))
+        XCTAssertEqual(sut.activeMIDINotes, Set([66]))
+
+        sut.earBridge.handleMessage(.allNotesOff)
+        XCTAssertTrue(sut.activeMIDINotes.isEmpty)
+        XCTAssertTrue(sut.earBridge.activeNotes.isEmpty)
+    }
 }

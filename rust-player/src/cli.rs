@@ -50,6 +50,10 @@ pub struct PlayArgs {
     #[arg(long, value_name = "MIDI_PATH")]
     pub midi: Option<PathBuf>,
 
+    /// Localhost WebSocket URI of music-specializer's 40ms Audio-to-MIDI bridge (e.g. ws://127.0.0.1:8765)
+    #[arg(long, value_name = "WS_URI")]
+    pub midi_ws: Option<String>,
+
     /// Loop the --midi file continuously when it reaches the end [true|false]
     #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
     pub midi_loop: bool,
@@ -239,6 +243,30 @@ mod tests {
                 assert!((args.midi_tempo - 1.25).abs() < 1e-6);
                 assert_eq!(args.midi_channel, Some(1));
                 assert_eq!(args.cfg_notes, Some(6.5));
+            }
+            _ => panic!("expected Play subcommand"),
+        }
+    }
+
+    #[test]
+    fn cli_parses_play_with_midi_ws_flag() {
+        let parsed = Cli::try_parse_from([
+            "magenta-rust-player",
+            "play",
+            "--midi-ws",
+            "ws://127.0.0.1:8765",
+            "--midi-transpose",
+            "3",
+            "--cfg-notes",
+            "5.0",
+        ])
+        .expect("should parse --midi-ws args");
+
+        match parsed.command {
+            Some(Commands::Play(args)) => {
+                assert_eq!(args.midi_ws.as_deref(), Some("ws://127.0.0.1:8765"));
+                assert_eq!(args.midi_transpose, 3);
+                assert_eq!(args.cfg_notes, Some(5.0));
             }
             _ => panic!("expected Play subcommand"),
         }

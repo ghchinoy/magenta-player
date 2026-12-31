@@ -17,6 +17,7 @@ import (
 var (
 	transcribeBackend           string
 	transcribeEngine            string
+	transcribePrefilter         string
 	transcribeBPM               float64
 	transcribeEscalateThreshold float64
 	transcribeNoLLM             bool
@@ -78,6 +79,10 @@ escalate to Gemini while keeping the local MIDI/ABC/MusicXML exports intact.`,
 		if !cmd.Flags().Changed("escalate-threshold") {
 			threshold = app.Config.EscalateThreshold
 		}
+		prefilter := transcribePrefilter
+		if !cmd.Flags().Changed("prefilter") {
+			prefilter = app.Config.EarPrefilter
+		}
 
 		outDir := transcribeOutDir
 		if outDir == "" {
@@ -108,6 +113,7 @@ escalate to Gemini while keeping the local MIDI/ABC/MusicXML exports intact.`,
 				"input":               probe,
 				"backend":             backend,
 				"ear_engine":          transcribeEngine,
+				"ear_prefilter":       prefilter,
 				"no_llm":              transcribeNoLLM,
 				"escalate_threshold":  threshold,
 				"specializer_dir":     app.Config.SpecializerDir,
@@ -127,7 +133,7 @@ escalate to Gemini while keeping the local MIDI/ABC/MusicXML exports intact.`,
 			pal := app.Palette
 			fmt.Println(pal.Accent.Render("Dry-run: transcribe"))
 			fmt.Printf("  %s %s (%.2fs, %d Hz, %d ch)\n", pal.Muted.Render("Input:   "), inputPath, probe.DurationSeconds, probe.SampleRate, probe.Channels)
-			fmt.Printf("  %s %s (ear=%s, threshold=%.2f, fallback=%s)\n", pal.Muted.Render("Backend: "), backend, transcribeEngine, threshold, app.Config.GenAIModel)
+			fmt.Printf("  %s %s (ear=%s, prefilter=%s, threshold=%.2f, fallback=%s)\n", pal.Muted.Render("Backend: "), backend, transcribeEngine, prefilter, threshold, app.Config.GenAIModel)
 			fmt.Printf("  %s %s\n", pal.Muted.Render("MIDI:    "), midiOut)
 			fmt.Printf("  %s %s\n", pal.Muted.Render("ABC:     "), abcOut)
 			fmt.Printf("  %s %s\n", pal.Muted.Render("MusicXML:"), xmlOut)
@@ -159,6 +165,7 @@ escalate to Gemini while keeping the local MIDI/ABC/MusicXML exports intact.`,
 			Local: analyzer.LocalRequest{
 				AudioPath:         wavPath,
 				Engine:            transcribeEngine,
+				Prefilter:         prefilter,
 				BPM:               transcribeBPM,
 				AdapterPath:       app.Config.SpecializerAdapter,
 				NoLLM:             transcribeNoLLM,
@@ -210,6 +217,7 @@ escalate to Gemini while keeping the local MIDI/ABC/MusicXML exports intact.`,
 func init() {
 	transcribeCmd.Flags().StringVar(&transcribeBackend, "backend", "auto", "Routing backend: auto (local-first + Gemini escalation), local, or gemini")
 	transcribeCmd.Flags().StringVar(&transcribeEngine, "engine", "fast_yin_40ms", "Assistive Ear engine: fast_yin_40ms, pyin, or basic_pitch")
+	transcribeCmd.Flags().StringVar(&transcribePrefilter, "prefilter", "auto", "Ear DSP pre-filter: auto (adaptive percussive HPSS gate), hpss, or none")
 	transcribeCmd.Flags().Float64Var(&transcribeBPM, "bpm", 0, "Optional BPM override (0 = auto-detect)")
 	transcribeCmd.Flags().Float64Var(&transcribeEscalateThreshold, "escalate-threshold", 0.78, "Confidence floor below which auto mode escalates to Gemini")
 	transcribeCmd.Flags().BoolVar(&transcribeNoLLM, "no-llm", false, "Skip local Gemma 4 LoRA and use deterministic Assistive Ear only")

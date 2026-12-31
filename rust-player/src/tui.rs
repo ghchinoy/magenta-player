@@ -137,6 +137,7 @@ pub fn run_tui_dashboard(
     audio_format: String,
     mut audio_consumer: AudioConsumer,
     midi_handle: Option<&crate::midi::MidiPlayerHandle>,
+    ws_midi_handle: Option<&crate::ws_midi::WsMidiHandle>,
 ) {
     // Render the TUI through an explicit /dev/tty handle rather than stdout. This
     // lets us redirect the process's fd 1 (stdout) to /dev/null for the session
@@ -184,6 +185,7 @@ pub fn run_tui_dashboard(
     let mut cur_midi_gate = base_config.midi_gate;
     let mut current_prompt = base_config.prompt.clone();
     let midi_live = midi_handle.map(|h| h.live_state());
+    let ws_midi_live = ws_midi_handle.map(|h| h.live_state());
 
     // Input mode for changing style prompt mid-playback
     let mut input_mode = false;
@@ -410,7 +412,9 @@ pub fn run_tui_dashboard(
                 _ => " Magenta RealTime 2 — Rust Player ".to_string(),
             };
 
-            let info_height = if midi_live.is_some() { 8 } else { 7 };
+            let extra_rows =
+                u16::from(midi_live.is_some()) + u16::from(ws_midi_live.is_some());
+            let info_height = 7 + extra_rows;
             terminal.draw(|f| {
                 let area = f.area();
                 let rows = Layout::default()
@@ -467,6 +471,22 @@ pub fn run_tui_dashboard(
                         ),
                         Span::styled("Notes: ", Style::default().add_modifier(Modifier::BOLD)),
                         Span::styled(ml.active_notes_display(), Style::default().fg(Color::Green)),
+                    ]));
+                }
+                if let Some(ref wsl) = ws_midi_live {
+                    let (conn_label, conn_color) = if wsl.is_connected() {
+                        ("connected", Color::Green)
+                    } else {
+                        ("reconnecting", Color::Yellow)
+                    };
+                    info_lines.push(Line::from(vec![
+                        Span::styled("  Ear WS   ", Style::default().add_modifier(Modifier::BOLD)),
+                        Span::styled(
+                            format!("{} [{} · {} ev]  ", wsl.uri, conn_label, wsl.events_received()),
+                            Style::default().fg(conn_color),
+                        ),
+                        Span::styled("Notes: ", Style::default().add_modifier(Modifier::BOLD)),
+                        Span::styled(wsl.active_notes_display(), Style::default().fg(Color::Cyan)),
                     ]));
                 }
                 info_lines.push(Line::from(vec![
