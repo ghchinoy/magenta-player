@@ -10,6 +10,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+
+        let args = ProcessInfo.processInfo.arguments
+        let env = ProcessInfo.processInfo.environment
+        let requestedAppearance = env["MAGENTA_APPEARANCE"]?.lowercased()
+        if args.contains("--dark") || requestedAppearance == "dark" {
+            NSApp.appearance = NSAppearance(named: .darkAqua)
+        } else if args.contains("--light") || requestedAppearance == "light" {
+            NSApp.appearance = NSAppearance(named: .aqua)
+        }
+
+        if let sizeSpec = env["MAGENTA_WINDOW_SIZE"] {
+            let parts = sizeSpec.split(separator: "x").compactMap { Double($0) }
+            if parts.count == 2, parts[0] >= 320, parts[1] >= 320 {
+                let targetSize = NSSize(width: parts[0], height: parts[1])
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    NSApp.windows.first?.setContentSize(targetSize)
+                }
+            }
+        }
     }
 
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
