@@ -99,6 +99,45 @@ func TestLocalClient_AnalyzeLocal(t *testing.T) {
 	}
 }
 
+func TestLocalClient_AutoFetchesAdapterWhenMissing(t *testing.T) {
+	encoded, err := json.Marshal(&RiffPlan{
+		KeyOrMode:  "D Hijaz",
+		Meter:      "4/4",
+		TempoBPM:   120,
+		Confidence: 0.92,
+	})
+	if err != nil {
+		t.Fatalf("json.Marshal failed: %v", err)
+	}
+
+	var fetchedRepo string
+	var gotArgs []string
+	client := &LocalClient{
+		specializerDir: "/opt/music-specializer",
+		pythonBin:      "/opt/music-specializer/.venv/bin/python",
+		adapterRepo:    "GH/gemma-4-e4b-music-theory-mlx",
+		fetchAdapter: func(_ context.Context, repoID string) (string, error) {
+			fetchedRepo = repoID
+			return "/tmp/cache/GH--gemma-4-e4b-music-theory-mlx", nil
+		},
+		runCmd: func(_ context.Context, _ string, _ []string, _ string, args ...string) ([]byte, []byte, error) {
+			gotArgs = append([]string(nil), args...)
+			return encoded, nil, nil
+		},
+	}
+
+	if _, err := client.AnalyzeLocal(t.Context(), LocalRequest{AudioPath: "phrase.wav"}); err != nil {
+		t.Fatalf("AnalyzeLocal(auto-fetch) unexpected error: %v", err)
+	}
+	if fetchedRepo != "GH/gemma-4-e4b-music-theory-mlx" {
+		t.Errorf("fetchAdapter repo = %q, want %q", fetchedRepo, "GH/gemma-4-e4b-music-theory-mlx")
+	}
+	joined := strings.Join(gotArgs, " ")
+	if !strings.Contains(joined, "--adapter-path /tmp/cache/GH--gemma-4-e4b-music-theory-mlx") {
+		t.Errorf("AnalyzeLocal args %q missing auto-fetched adapter path", joined)
+	}
+}
+
 func TestAnalyzeWithEscalation(t *testing.T) {
 	highConfLocal := &RiffPlan{
 		KeyOrMode:  "D Hijaz",

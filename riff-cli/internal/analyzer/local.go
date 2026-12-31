@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/ghchinoy/magenta-player/riff-cli/internal/config"
+	"github.com/ghchinoy/magenta-player/riff-cli/internal/hfadapter"
 )
 
 // ErrSpecializerUnavailable indicates the sibling music-specializer Python environment is not present.
@@ -46,12 +47,16 @@ type LocalPlanAnalyzer interface {
 
 type commandRunner func(ctx context.Context, dir string, env []string, name string, args ...string) ([]byte, []byte, error)
 
+type adapterFetcher func(ctx context.Context, repoID string) (string, error)
+
 // LocalClient invokes music-specializer's local Assistive Ear + Path A MLX LoRA worker.
 type LocalClient struct {
 	specializerDir string
 	pythonBin      string
 	uvBin          string
 	adapterPath    string
+	adapterRepo    string
+	fetchAdapter   adapterFetcher
 	runCmd         commandRunner
 }
 
@@ -74,8 +79,22 @@ func NewLocalClient(cfg *config.Config) (*LocalClient, error) {
 		pythonBin:      pyBin,
 		uvBin:          uvBin,
 		adapterPath:    cfg.SpecializerAdapter,
+		adapterRepo:    cfg.AdapterRepo,
+		fetchAdapter:   defaultAdapterFetcher,
 		runCmd:         defaultCommandRunner,
 	}, nil
+}
+
+func defaultAdapterFetcher(ctx context.Context, repoID string) (string, error) {
+	cacheRoot, err := config.AdapterCacheDir()
+	if err != nil {
+		return "", err
+	}
+	res, err := hfadapter.NewClient().Ensure(ctx, repoID, cacheRoot, hfadapter.EnsureOptions{})
+	if err != nil {
+		return "", err
+	}
+	return res.Dir, nil
 }
 
 func defaultCommandRunner(ctx context.Context, dir string, env []string, name string, args ...string) ([]byte, []byte, error) {
@@ -116,6 +135,12 @@ func (c *LocalClient) AnalyzeLocal(ctx context.Context, req LocalRequest) (*Riff
 	adapter := req.AdapterPath
 	if adapter == "" {
 		adapter = c.adapterPath
+	}
+	if adapter == "" && !req.NoLLM && strings.TrimSpace(c.adapterRepo) != "" && c.fetchAdapter != nil {
+		if fetchedDir, fetchErr := c.fetchAdapter(ctx, c.adapterRepo); fetchErr == nil && fetchedDir != "" {
+			adapter = fetchedDir
+			c.adapterPath = fetchedDir
+		}
 	}
 	if adapter != "" {
 		args = append(args, "--adapter-path", adapter)

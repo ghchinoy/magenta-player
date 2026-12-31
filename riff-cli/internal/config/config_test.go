@@ -42,3 +42,28 @@ func TestDetectSpecializerAdapter_FallbackOrder(t *testing.T) {
 		t.Fatalf("DetectSpecializerAdapter(v4+v3+v2) = %q, want %q", got, v4Dir)
 	}
 }
+
+func TestDetectSpecializerAdapter_FallsBackToHFCache(t *testing.T) {
+	cacheHome := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cacheHome)
+
+	emptySpec := t.TempDir()
+	if got := DetectSpecializerAdapter(emptySpec); got != "" {
+		t.Fatalf("DetectSpecializerAdapter(empty cache) = %q, want empty", got)
+	}
+
+	hfDir := filepath.Join(cacheHome, AppName, "adapters", "GH--gemma-4-e4b-music-theory-mlx")
+	if err := os.MkdirAll(hfDir, 0o755); err != nil {
+		t.Fatalf("os.MkdirAll(%q) failed: %v", hfDir, err)
+	}
+	if err := os.WriteFile(filepath.Join(hfDir, "adapters.safetensors"), []byte("weights"), 0o644); err != nil {
+		t.Fatalf("os.WriteFile failed: %v", err)
+	}
+
+	if got := DetectSpecializerAdapter(""); got != hfDir {
+		t.Fatalf("DetectSpecializerAdapter(no specializer dir, cached HF) = %q, want %q", got, hfDir)
+	}
+	if got := DetectSpecializerAdapter(emptySpec); got != hfDir {
+		t.Fatalf("DetectSpecializerAdapter(empty specializer dir, cached HF) = %q, want %q", got, hfDir)
+	}
+}

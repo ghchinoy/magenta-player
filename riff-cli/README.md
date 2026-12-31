@@ -5,14 +5,21 @@ Go CLI orchestrating **Google GenAI SDK** (`google.golang.org/genai`) multimodal
 ## Quick Start
 
 ```bash
-# Build from monorepo root
+# Install via Homebrew (macOS / Linux)
+brew tap ghchinoy/magenta-player https://github.com/ghchinoy/magenta-player
+brew install --HEAD magenta-riff
+
+# Or build from monorepo root
 make build-riff
 
-# Check ffmpeg, Magenta RT3 weights, and GenAI credentials
-./riff-cli/bin/magenta-riff doctor
+# Download & SHA-256 verify the 21 MB Path A v4 MLX LoRA from Hugging Face Hub (+ XDG config)
+magenta-riff setup --adapter-only --yes
+
+# Check ffmpeg, Path A LoRA cache, Magenta RT3 weights, and GenAI credentials
+magenta-riff doctor
 
 # Bootstrap missing Magenta RT3 codec assets, mrt3_base weights, and XDG config
-./riff-cli/bin/magenta-riff setup --yes
+magenta-riff setup --yes
 
 # Transcribe locally with Assistive Ear + promoted Gemma 4 E4B Path A MLX LoRA
 # Exports MRT2-playable .mid, .abc, .musicxml, and MRT3 RiffPlan JSON (with auto Gemini escalation)
@@ -48,7 +55,8 @@ export GEMINI_API_KEY=...   # or export GOOGLE_CLOUD_PROJECT=... for Vertex AI A
 | Workflow | `mix` | 40 ms SpectroStream alignment + midrange EQ lead pocket + `--auto-lufs` + `--auto-qc` |
 | Workflow | `visual prep` / `stitch` | Rotation-normalized `<=15s` chunking & lossless-audio remuxing for Gemini Omni visual FX |
 | Diagnostics | `doctor` | Preflight checks for `ffmpeg`, `ffprobe`, `mrt`, `mrt3_base.mlxfn`, SpectroStream encoder, and GenAI auth |
-| Diagnostics | `setup` | Standalone bootstrap downloading missing Magenta RT3 assets and writing secret-free XDG config |
+| Diagnostics | `setup` | Standalone bootstrap downloading the Hugging Face Path A LoRA (`--adapter-only`), Magenta RT3 assets, and secret-free XDG config |
+| Diagnostics | `version` | Print version, commit, build date, and Go runtime metadata (`--json` supported) |
 
 ## Configuration
 
@@ -56,6 +64,9 @@ Follows XDG Base Directory priority: `CLI Flag > Env Var (MAGENTA_RIFF_*) > ~/.c
 
 | Setting | Env Var | Default |
 | --- | --- | --- |
+| HF LoRA Adapter Repo | `MAGENTA_RIFF_ADAPTER_REPO` | `GH/gemma-4-e4b-music-theory-mlx` (cached in `~/.cache/magenta-riff/adapters/`) |
+| Analysis Backend | `MAGENTA_RIFF_ANALYZE_BACKEND` | `auto` (`local`, `gemini`) |
+| Ear Prefilter | `MAGENTA_RIFF_EAR_PREFILTER` | `auto` (`hpss`, `none`) |
 | GenAI Model | `MAGENTA_RIFF_GENAI_MODEL` | `gemini-helium` (`gemini-4-neon`, `gemini-4-hydrogen`, `gemini-4-carbon`) |
 | GenAI Backend | `MAGENTA_RIFF_GENAI_BACKEND` | `auto` (`gemini-api` or `vertex`) |
 | MRT3 Binary | `MAGENTA_RIFF_MRT_BINARY` | Auto-detected `mrt2-build/.venv/bin/mrt` |

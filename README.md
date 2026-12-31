@@ -13,7 +13,8 @@ Native macOS (Apple Silicon) desktop and command-line players for [Magenta RealT
 - **[`mrt2-build/`](mrt2-build/)**: Shared C++ build system and artifact directory. Compiles `libmagentart_core.a`, merges all transitive dependencies into `libmagentart_all.a`, and exports C++ headers so neither player recompiles the engine independently.
 - **[`swift-player/`](swift-player/)**: Native SwiftUI macOS application (`macOS 14.0+`) with an Objective-C++ C bridge (`MagentaBridge`), in-app HuggingFace model downloader, lock-free 48 kHz `AVAudioSourceNode`, live waveform, and latency telemetry.
 - **[`rust-player/`](rust-player/)**: Native Rust CLI & interactive `ratatui` TUI player (`cxx` FFI + `cpal` real-time audio with lock-free linear resampling, XDG `config.toml`, live parameter steering, oscilloscope, and `--record` WAV capture).
-- **[`docs/`](docs/)**: Architecture diagrams and deep-dives on [build-system.md](docs/build-system.md), [cpp-swift-ffi.md](docs/cpp-swift-ffi.md), [mrt2-integration.md](docs/mrt2-integration.md), [mrt2-prompt-and-drift.md](docs/mrt2-prompt-and-drift.md), and [realtime-audio.md](docs/realtime-audio.md).
+- **[`riff-cli/`](riff-cli/) (`magenta-riff`)**: Go CLI for local-first Audio-to-MIDI/ABC/MusicXML transcription using the published [`GH/gemma-4-e4b-music-theory-mlx`](https://huggingface.co/GH/gemma-4-e4b-music-theory-mlx) MLX LoRA (`21 MB`), calibrated Gemini escalation, and Magenta RT3 (`mrt3_base`) accompaniment stem mixing.
+- **[`docs/`](docs/)**: [Musician-Creator Quickstart & DAW Routing Guide](docs/musician-creator-quickstart.md), plus architecture deep-dives on [build-system.md](docs/build-system.md), [cpp-swift-ffi.md](docs/cpp-swift-ffi.md), [mrt2-integration.md](docs/mrt2-integration.md), [mrt2-prompt-and-drift.md](docs/mrt2-prompt-and-drift.md), and [realtime-audio.md](docs/realtime-audio.md).
 
 ## Prerequisites
 
@@ -62,6 +63,20 @@ make run-swift
 ```
 
 Press `⌘O` (**File → Load Model…**) to select an `.mlxfn` file or folder, type a style prompt, and press `⌘P` (or `Space` when the prompt field is unfocused) to start/pause generation.
+
+### `magenta-riff` CLI (Homebrew & Local-First Transcription)
+
+```bash
+# Install via Homebrew (includes ffmpeg + shell completions)
+brew tap ghchinoy/magenta-player https://github.com/ghchinoy/magenta-player
+brew install --HEAD magenta-riff
+
+# Fetch the 21 MB Gemma 4 E4B Music Theory MLX LoRA from Hugging Face & check environment
+magenta-riff setup --adapter-only --yes
+magenta-riff doctor
+```
+
+See the [Musician-Creator Quickstart & DAW Routing Guide](docs/musician-creator-quickstart.md) for Voice Memo → MIDI/MusicXML workflows and Logic Pro / Ableton Live / GarageBand CoreMIDI setup.
 
 ### Rust Player (CLI & TUI)
 

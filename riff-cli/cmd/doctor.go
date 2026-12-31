@@ -5,9 +5,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/ghchinoy/magenta-player/riff-cli/internal/config"
 	"github.com/ghchinoy/magenta-player/riff-cli/internal/style"
 )
 
@@ -171,17 +173,21 @@ func runDoctorChecks() doctorReport {
 	}
 
 	if app.Config.SpecializerAdapter != "" {
+		source := "local"
+		if cacheRoot, err := config.AdapterCacheDir(); err == nil && strings.HasPrefix(app.Config.SpecializerAdapter, cacheRoot) {
+			source = "hf-cache"
+		}
 		checks = append(checks, doctorCheck{
 			Name:   "path-a lora adapter",
 			Status: "pass",
-			Detail: fmt.Sprintf("%s (%s)", filepath.Base(app.Config.SpecializerAdapter), app.Config.SpecializerAdapter),
+			Detail: fmt.Sprintf("[%s] %s (%s)", source, filepath.Base(app.Config.SpecializerAdapter), app.Config.SpecializerAdapter),
 		})
 	} else {
 		checks = append(checks, doctorCheck{
 			Name:   "path-a lora adapter",
 			Status: "warn",
-			Detail: "promoted Path A MLX LoRA adapter (v4/v3/v2) not found (falling back to base Gemma 4 / Ear)",
-			Hint:   "make -C ~/projects/music-specializer train-lora-a-v4",
+			Detail: fmt.Sprintf("Path A MLX LoRA adapter not cached locally (HF repo: %s)", app.Config.AdapterRepo),
+			Hint:   "magenta-riff setup --adapter-only --yes",
 		})
 	}
 

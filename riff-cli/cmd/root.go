@@ -34,6 +34,7 @@ var (
 	flagGenAIModel     string
 	flagBackend        string
 	flagSpecializerDir string
+	flagAdapterRepo    string
 	flagAnalyzeBackend string
 
 	app = &AppState{Viper: viper.New()}
@@ -97,9 +98,14 @@ agents (deterministic --json payloads, --dry-run planning, and headless auth).`,
 		if cmd.Flags().Changed("genai-backend") {
 			cfg.GenAIBackend = flagBackend
 		}
-		if cmd.Flags().Changed("specializer-dir") {
-			cfg.SpecializerDir = flagSpecializerDir
-			cfg.SpecializerAdapter = config.DetectSpecializerAdapter(flagSpecializerDir)
+		if cmd.Flags().Changed("adapter-repo") {
+			cfg.AdapterRepo = flagAdapterRepo
+		}
+		if cmd.Flags().Changed("specializer-dir") || cmd.Flags().Changed("adapter-repo") {
+			if cmd.Flags().Changed("specializer-dir") {
+				cfg.SpecializerDir = flagSpecializerDir
+			}
+			cfg.SpecializerAdapter = config.DetectSpecializerAdapterWithRepo(cfg.SpecializerDir, cfg.AdapterRepo)
 		}
 		if cmd.Flags().Changed("analyze-backend") {
 			cfg.AnalyzeBackend = flagAnalyzeBackend
@@ -136,6 +142,7 @@ func init() {
 	pf.StringVar(&flagGenAIModel, "genai-model", config.DefaultGenAIModel, "Gemini model ID for musical analysis (gemini-helium, gemini-4-neon, gemini-4-hydrogen, gemini-4-carbon)")
 	pf.StringVar(&flagBackend, "genai-backend", "auto", "GenAI backend: auto, gemini-api, or vertex")
 	pf.StringVar(&flagSpecializerDir, "specializer-dir", "", "Path to local music-specializer repo (auto-detected if adjacent)")
+	pf.StringVar(&flagAdapterRepo, "adapter-repo", config.DefaultHFAdapterRepo, "Hugging Face Hub repo ID for Path A MLX LoRA auto-download")
 	pf.StringVar(&flagAnalyzeBackend, "analyze-backend", config.DefaultAnalyzeBackend, "Default analysis backend: auto (local-first + Gemini escalation), local, or gemini")
 
 	_ = app.Viper.BindPFlag("json", pf.Lookup("json"))
@@ -145,6 +152,7 @@ func init() {
 	_ = app.Viper.BindPFlag("genai_model", pf.Lookup("genai-model"))
 	_ = app.Viper.BindPFlag("genai_backend", pf.Lookup("genai-backend"))
 	_ = app.Viper.BindPFlag("specializer_dir", pf.Lookup("specializer-dir"))
+	_ = app.Viper.BindPFlag("adapter_repo", pf.Lookup("adapter-repo"))
 	_ = app.Viper.BindPFlag("analyze_backend", pf.Lookup("analyze-backend"))
 
 	applyStyledUsageTemplate(rootCmd)

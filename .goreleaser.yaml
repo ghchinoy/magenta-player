@@ -1,0 +1,59 @@
+version: 2
+
+project_name: magenta-riff
+
+before:
+  hooks:
+    - sh -c "cd riff-cli && go vet ./... && go test -race ./..."
+
+builds:
+  - id: magenta-riff
+    dir: riff-cli
+    main: .
+    binary: magenta-riff
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - darwin
+      - linux
+    goarch:
+      - arm64
+      - amd64
+    ldflags:
+      - -s -w
+      - -X github.com/ghchinoy/magenta-player/riff-cli/cmd.Version={{.Version}}
+      - -X github.com/ghchinoy/magenta-player/riff-cli/cmd.Commit={{.ShortCommit}}
+      - -X github.com/ghchinoy/magenta-player/riff-cli/cmd.Date={{.Date}}
+
+archives:
+  - id: magenta-riff-archive
+    ids:
+      - magenta-riff
+    formats:
+      - tar.gz
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+    files:
+      - LICENSE
+      - riff-cli/README.md
+      - docs/musician-creator-quickstart.md
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^chore\\(beads\\):"
+      - "^test:"
+
+release:
+  github:
+    owner: ghchinoy
+    name: magenta-player
+  name_template: "magenta-riff {{.Tag}}"
+  draft: false
+  prerelease: auto

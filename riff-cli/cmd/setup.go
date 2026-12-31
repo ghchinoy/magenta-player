@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/ghchinoy/magenta-player/riff-cli/internal/config"
+	"github.com/ghchinoy/magenta-player/riff-cli/internal/hfadapter"
 	"github.com/ghchinoy/magenta-player/riff-cli/internal/style"
 )
 
@@ -22,6 +23,8 @@ var (
 	setupSource      string
 	setupModel       string
 	setupWriteConfig bool
+	setupAdapterOnly bool
+	setupSkipAdapter bool
 )
 
 type setupAction struct {
@@ -39,19 +42,25 @@ var setupCmd = &cobra.Command{
 	Long: `Companion bootstrap command to 'magenta-riff doctor' so magenta-riff can
 operate standalone. Inspects your local environment and offers to:
   1. Write a clean XDG config file (~/.config/magenta-riff/config.yaml) without storing secrets.
-  2. Download shared Magenta RT3 codec assets (musiccoca + spectrostream_encoder_step.mlxfn)
+  2. Download and SHA-256 verify the 21 MB Path A v4 Gemma 4 E4B Music Theory MLX LoRA
+     from Hugging Face Hub (default: GH/gemma-4-e4b-music-theory-mlx) into ~/.cache/magenta-riff/adapters/.
+  3. Download shared Magenta RT3 codec assets (musiccoca + spectrostream_encoder_step.mlxfn)
      via 'mrt models init --a2a'.
-  3. Download the requested Magenta RT3 model weights (default: mrt3_base)
+  4. Download the requested Magenta RT3 model weights (default: mrt3_base)
      via 'mrt models download <model> --a2a'.
 
-Use --dry-run to inspect planned actions safely, or --yes for non-interactive/agent execution.`,
+Use --adapter-only to fetch only the 21 MB Music Theory LoRA without requiring the upstream
+Magenta RT3 Python CLI, --dry-run to preview actions safely, or --yes for headless execution.`,
 	Example: `  # Preview what setup would download or write without making changes
   magenta-riff setup --dry-run
+
+  # Fetch only the 21 MB Path A v4 Music Theory MLX LoRA from Hugging Face Hub
+  magenta-riff setup --adapter-only --yes
 
   # Run interactively and confirm before downloading multi-GB model weights
   magenta-riff setup
 
-  # Headless/agent setup downloading mrt3_base from HuggingFace and emitting JSON
+  # Headless/agent setup downloading adapter + mrt3_base from HuggingFace and emitting JSON
   magenta-riff setup --model mrt3_base --source hf --yes --json`,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx := cmd.Context()
@@ -138,6 +147,8 @@ func init() {
 	setupCmd.Flags().StringVar(&setupSource, "source", "hf", "Model download source passed to 'mrt models': hf or gcs")
 	setupCmd.Flags().StringVar(&setupModel, "model", "", "Magenta RT model variant to download (defaults to --mrt-model, e.g. mrt3_base)")
 	setupCmd.Flags().BoolVar(&setupWriteConfig, "write-config", false, "Write or refresh ~/.config/magenta-riff/config.yaml even if it already exists")
+	setupCmd.Flags().BoolVar(&setupAdapterOnly, "adapter-only", false, "Download and cache only the 21 MB Hugging Face Path A MLX LoRA adapter (+ XDG config)")
+	setupCmd.Flags().BoolVar(&setupSkipAdapter, "skip-adapter", false, "Skip downloading the Hugging Face Path A MLX LoRA adapter")
 
 	rootCmd.AddCommand(setupCmd)
 }
@@ -160,6 +171,31 @@ func planSetupActions(targetModel string, isA2A bool) ([]setupAction, string, er
 			Path:        cfgPath,
 			Status:      "planned",
 		})
+	}
+
+	if !setupSkipAdapter && strings.TrimSpace(app.Config.AdapterRepo) != "" {
+		needsAdapter := app.Config.SpecializerAdapter == ""
+		if setupAdapterOnly {
+			// In --adapter-only mode, ensure the HF cache itself is populated.
+			needsAdapter = config.CachedAdapterDir(app.Config.AdapterRepo) == ""
+		}
+		if needsAdapter {
+			cacheRoot, cacheErr := config.AdapterCacheDir()
+			if cacheErr != nil {
+				return nil, "", cacheErr
+			}
+			targetDir := filepath.Join(cacheRoot, hfadapter.SanitizeRepoID(app.Config.AdapterRepo))
+			actions = append(actions, setupAction{
+				ID:          "download-adapter",
+				Description: fmt.Sprintf("Download Path A v4 MLX LoRA (~21 MB) from Hugging Face Hub (%s) to %s", app.Config.AdapterRepo, targetDir),
+				Path:        targetDir,
+				Status:      "planned",
+			})
+		}
+	}
+
+	if setupAdapterOnly {
+		return actions, "", nil
 	}
 
 	encoderFile := filepath.Join(app.Config.AssetsDir, "resources", "spectrostream", "spectrostream_encoder_step.mlxfn")
@@ -217,6 +253,27 @@ func executeSetupActions(ctx context.Context, actions []setupAction) ([]setupAct
 				return results, err
 			}
 			act.Status = "done"
+		case "download-adapter":
+			if !app.Config.JSONOutput {
+				fmt.Printf("%s %s\n", app.Palette.Accent.Render("==>"), act.Description)
+			}
+			cacheRoot, cacheErr := config.AdapterCacheDir()
+			if cacheErr != nil {
+				act.Status = "failed"
+				results = append(results, act)
+				return results, cacheErr
+			}
+			res, dlErr := hfadapter.NewClient().Ensure(ctx, app.Config.AdapterRepo, cacheRoot, hfadapter.EnsureOptions{})
+			if dlErr != nil {
+				act.Status = "failed"
+				results = append(results, act)
+				return results, fmt.Errorf("setup action %q failed: %w", act.ID, dlErr)
+			}
+			act.Path = res.Dir
+			act.Status = "done"
+			if !app.Config.JSONOutput {
+				fmt.Printf("    Verified %d SHA-256 checksums in %s\n", res.VerifiedChecksums, res.Dir)
+			}
 		default:
 			if !app.Config.JSONOutput {
 				fmt.Printf("%s %s\n", app.Palette.Accent.Render("==>"), act.Description)

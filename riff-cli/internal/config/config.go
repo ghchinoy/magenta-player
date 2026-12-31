@@ -32,6 +32,9 @@ const (
 
 	// DefaultEarPrefilter enables Ear v3 adaptive percussive-ratio HPSS gating.
 	DefaultEarPrefilter = "auto"
+
+	// DefaultHFAdapterRepo is the published Hugging Face Hub repository hosting Path A v4 MLX LoRA.
+	DefaultHFAdapterRepo = "GH/gemma-4-e4b-music-theory-mlx"
 )
 
 // Config holds resolved runtime settings across CLI flags, env vars, XDG config, and defaults.
@@ -46,11 +49,45 @@ type Config struct {
 	VertexLocation     string  `json:"vertex_location" mapstructure:"vertex_location"`
 	SpecializerDir     string  `json:"specializer_dir" mapstructure:"specializer_dir"`
 	SpecializerAdapter string  `json:"specializer_adapter" mapstructure:"specializer_adapter"`
+	AdapterRepo        string  `json:"adapter_repo" mapstructure:"adapter_repo"`
 	AnalyzeBackend     string  `json:"analyze_backend" mapstructure:"analyze_backend"`
 	EarPrefilter       string  `json:"ear_prefilter" mapstructure:"ear_prefilter"`
 	EscalateThreshold  float64 `json:"escalate_threshold" mapstructure:"escalate_threshold"`
 	JSONOutput         bool    `json:"json_output" mapstructure:"json"`
 	NoColor            bool    `json:"no_color" mapstructure:"no_color"`
+}
+
+// AdapterCacheDir returns ~/.cache/magenta-riff/adapters (honoring XDG_CACHE_HOME).
+func AdapterCacheDir() (string, error) {
+	if xdg := os.Getenv("XDG_CACHE_HOME"); xdg != "" {
+		return filepath.Join(xdg, AppName, "adapters"), nil
+	}
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("resolving user home directory: %w", err)
+	}
+	return filepath.Join(homeDir, ".cache", AppName, "adapters"), nil
+}
+
+// CachedAdapterDir returns the cached Hugging Face adapter directory if adapters.safetensors is present.
+func CachedAdapterDir(repoID string) string {
+	cacheRoot, err := AdapterCacheDir()
+	if err != nil {
+		return ""
+	}
+	return cachedAdapterDirIn(cacheRoot, repoID)
+}
+
+func cachedAdapterDirIn(cacheRoot, repoID string) string {
+	cleaned := strings.Trim(strings.TrimSpace(repoID), "/")
+	if cleaned == "" {
+		return ""
+	}
+	candidate := filepath.Join(cacheRoot, strings.ReplaceAll(cleaned, "/", "--"))
+	if info, err := os.Stat(filepath.Join(candidate, "adapters.safetensors")); err == nil && !info.IsDir() {
+		return candidate
+	}
+	return ""
 }
 
 // XDGConfigPath returns ~/.config/magenta-riff/config.yaml (honoring XDG_CONFIG_HOME).
@@ -118,23 +155,28 @@ func DetectSpecializerDir() string {
 }
 
 // DetectSpecializerAdapter locates the promoted Path A MLX LoRA adapter directory,
-// preferring v4 (Ear v3 + Corpus v4) and falling back to v3 then v2.
+// preferring local v4 -> v3 -> v2 in specializerDir, then falling back to the cached
+// Hugging Face Hub adapter under ~/.cache/magenta-riff/adapters/.
 func DetectSpecializerAdapter(specializerDir string) string {
-	if strings.TrimSpace(specializerDir) == "" {
-		return ""
-	}
-	candidates := []string{
-		"path_a_symbolic_v4",
-		"path_a_symbolic_v3",
-		"path_a_symbolic_2ep",
-	}
-	for _, name := range candidates {
-		candidate := filepath.Join(specializerDir, ".run", "rung4_lora", name)
-		if info, err := os.Stat(filepath.Join(candidate, "adapters.safetensors")); err == nil && !info.IsDir() {
-			return candidate
+	return DetectSpecializerAdapterWithRepo(specializerDir, DefaultHFAdapterRepo)
+}
+
+// DetectSpecializerAdapterWithRepo resolves a local Path A adapter or a cached HF Hub repo.
+func DetectSpecializerAdapterWithRepo(specializerDir, repoID string) string {
+	if strings.TrimSpace(specializerDir) != "" {
+		candidates := []string{
+			"path_a_symbolic_v4",
+			"path_a_symbolic_v3",
+			"path_a_symbolic_2ep",
+		}
+		for _, name := range candidates {
+			candidate := filepath.Join(specializerDir, ".run", "rung4_lora", name)
+			if info, err := os.Stat(filepath.Join(candidate, "adapters.safetensors")); err == nil && !info.IsDir() {
+				return candidate
+			}
 		}
 	}
-	return ""
+	return CachedAdapterDir(repoID)
 }
 
 // Load reads Viper configuration following Flag > Env > XDG Config File > Default precedence.
@@ -152,7 +194,8 @@ func Load(v *viper.Viper, explicitConfigFile string) (*Config, error) {
 	v.SetDefault("vertex_project", os.Getenv("GOOGLE_CLOUD_PROJECT"))
 	v.SetDefault("vertex_location", firstNonEmpty(os.Getenv("GOOGLE_CLOUD_LOCATION"), DefaultVertexLocation))
 	v.SetDefault("specializer_dir", detectedSpecDir)
-	v.SetDefault("specializer_adapter", DetectSpecializerAdapter(detectedSpecDir))
+	v.SetDefault("adapter_repo", DefaultHFAdapterRepo)
+	v.SetDefault("specializer_adapter", DetectSpecializerAdapterWithRepo(detectedSpecDir, DefaultHFAdapterRepo))
 	v.SetDefault("analyze_backend", DefaultAnalyzeBackend)
 	v.SetDefault("ear_prefilter", DefaultEarPrefilter)
 	v.SetDefault("escalate_threshold", DefaultEscalateThreshold)
@@ -176,9 +219,13 @@ func Load(v *viper.Viper, explicitConfigFile string) (*Config, error) {
 	}
 
 	specDir := v.GetString("specializer_dir")
+	adapterRepo := v.GetString("adapter_repo")
+	if strings.TrimSpace(adapterRepo) == "" {
+		adapterRepo = DefaultHFAdapterRepo
+	}
 	specAdapter := v.GetString("specializer_adapter")
-	if specAdapter == "" && specDir != "" {
-		specAdapter = DetectSpecializerAdapter(specDir)
+	if specAdapter == "" {
+		specAdapter = DetectSpecializerAdapterWithRepo(specDir, adapterRepo)
 	}
 
 	cfg := &Config{
@@ -192,6 +239,7 @@ func Load(v *viper.Viper, explicitConfigFile string) (*Config, error) {
 		VertexLocation:     v.GetString("vertex_location"),
 		SpecializerDir:     specDir,
 		SpecializerAdapter: specAdapter,
+		AdapterRepo:        adapterRepo,
 		AnalyzeBackend:     v.GetString("analyze_backend"),
 		EarPrefilter:       v.GetString("ear_prefilter"),
 		EscalateThreshold:  v.GetFloat64("escalate_threshold"),
@@ -250,7 +298,8 @@ assets_dir: %q
 genai_model: %q
 genai_backend: %q
 vertex_location: %q
-`, cfg.MRTBinary, cfg.MRTModel, cfg.AssetsDir, cfg.GenAIModel, cfg.GenAIBackend, cfg.VertexLocation)
+adapter_repo: %q
+`, cfg.MRTBinary, cfg.MRTModel, cfg.AssetsDir, cfg.GenAIModel, cfg.GenAIBackend, cfg.VertexLocation, cfg.AdapterRepo)
 
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		return fmt.Errorf("writing config file %q: %w", path, err)
