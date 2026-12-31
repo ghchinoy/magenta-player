@@ -10,8 +10,8 @@ struct PromptField: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Label("Style Prompt", systemImage: "music.mic")
-                .font(.caption)
-                .foregroundColor(.secondary)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
 
             HStack(spacing: 8) {
                 TextField(
@@ -29,22 +29,22 @@ struct PromptField: View {
                         text = ""
                         onSubmit()
                     } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundColor(.secondary)
+                        Label("Clear prompt", systemImage: "xmark.circle.fill")
+                            .labelStyle(.iconOnly)
+                            .foregroundStyle(.secondary)
                             .frame(width: 24, height: 24)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Clear prompt")
                     .help("Clear prompt")
                 }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background(Color(nsColor: .textBackgroundColor))
-            .cornerRadius(8)
+            .clipShape(.rect(cornerRadius: 8, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 8)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .stroke(
                         isFocused.wrappedValue
                             ? Color.accentColor.opacity(0.8)
@@ -55,7 +55,6 @@ struct PromptField: View {
                     )
             )
         }
-        .padding(.horizontal)
     }
 }
 
@@ -71,26 +70,25 @@ struct PromptStrengthSlider: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Label("Prompt Strength", systemImage: "dial.medium")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
                 Spacer()
                 Text(String(format: "%.1f", value))
                     .font(.caption.monospacedDigit())
-                    .foregroundColor(.secondary)
-                    .frame(width: 28, alignment: .trailing)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 32, alignment: .trailing)
             }
 
             HStack(spacing: 8) {
                 Text("Free")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(.secondary)
                 Slider(
                     value: Binding(
                         get: { Double(value) },
-                        set: { value = Float($0); onChange() }
+                        set: { value = (Float($0) * 10).rounded() / 10; onChange() }
                     ),
-                    in: Double(range.lowerBound)...Double(range.upperBound),
-                    step: 0.1
+                    in: Double(range.lowerBound)...Double(range.upperBound)
                 ) {
                     Text("Prompt Strength")
                 }
@@ -100,10 +98,9 @@ struct PromptStrengthSlider: View {
                 .tint(.accentColor)
                 Text("Locked")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal)
     }
 }
 
@@ -134,13 +131,12 @@ struct AdvancedGuidanceSection: View {
                     onChange: onDrumsChange
                 )
             }
-            .padding(.top, 10)
+            .padding(.top, 8)
         } label: {
             Label("Advanced Guidance", systemImage: "slider.horizontal.3")
-                .font(.caption)
-                .foregroundColor(.secondary)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
         }
-        .padding(.horizontal)
     }
 }
 
@@ -155,15 +151,14 @@ struct CFGSlider: View {
         HStack(spacing: 10) {
             Label(label, systemImage: icon)
                 .font(.caption)
-                .foregroundColor(.secondary)
+                .foregroundStyle(.secondary)
                 .frame(width: 112, alignment: .leading)
             Slider(
                 value: Binding(
                     get: { Double(value) },
-                    set: { value = Float($0); onChange() }
+                    set: { value = (Float($0) * 10).rounded() / 10; onChange() }
                 ),
-                in: Double(range.lowerBound)...Double(range.upperBound),
-                step: 0.1
+                in: Double(range.lowerBound)...Double(range.upperBound)
             ) {
                 Text(label)
             }
@@ -173,8 +168,8 @@ struct CFGSlider: View {
             .tint(.accentColor)
             Text(String(format: "%.1f", value))
                 .font(.caption.monospacedDigit())
-                .foregroundColor(.secondary)
-                .frame(width: 28, alignment: .trailing)
+                .foregroundStyle(.secondary)
+                .frame(width: 32, alignment: .trailing)
         }
     }
 }
@@ -194,28 +189,30 @@ struct VolumeRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Button {
                 muted.toggle()
                 onMuteToggle()
             } label: {
-                Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                    .font(.system(size: 16))
-                    .foregroundColor(muted ? .red : .primary)
-                    .frame(width: 28, height: 28)
-                    .contentShape(Rectangle())
+                Label(
+                    muted ? "Unmute audio" : "Mute audio",
+                    systemImage: muted ? "speaker.slash.fill" : "speaker.wave.2.fill"
+                )
+                .labelStyle(.iconOnly)
+                .font(.body)
+                .foregroundStyle(muted ? .red : .primary)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(muted ? "Unmute audio" : "Mute audio")
             .help(muted ? "Unmute (⇧⌘M)" : "Mute (⇧⌘M)")
 
             Slider(
                 value: Binding(
                     get: { Double(volume) },
-                    set: { volume = Float($0); onVolumeChange() }
+                    set: { volume = (Float($0) * 2).rounded() / 2; onVolumeChange() }
                 ),
-                in: Double(range.lowerBound)...Double(range.upperBound),
-                step: 0.5
+                in: Double(range.lowerBound)...Double(range.upperBound)
             ) {
                 Text("Output Volume")
             }
@@ -227,10 +224,9 @@ struct VolumeRow: View {
 
             Text(formattedVolume)
                 .font(.caption.monospacedDigit())
-                .foregroundColor(.secondary)
+                .foregroundStyle(.secondary)
                 .frame(width: 42, alignment: .trailing)
         }
-        .padding(.horizontal)
         .opacity(muted ? 0.55 : 1.0)
         .animation(.easeOut(duration: 0.15), value: muted)
     }

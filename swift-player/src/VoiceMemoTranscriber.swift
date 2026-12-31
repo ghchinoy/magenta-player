@@ -282,8 +282,11 @@ final class VoiceMemoTranscriber {
             .movie,
             .mpeg4Movie
         ]
-        if panel.runModal() == .OK, let url = panel.url {
-            transcribe(url: url)
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor in
+                self.transcribe(url: url)
+            }
         }
     }
 
@@ -320,7 +323,7 @@ final class VoiceMemoTranscriber {
         Task {
             do {
                 let result = try await Task.detached(priority: .userInitiated) {
-                    try Self.runTranscribeProcess(config: runConfig, bag: processBag)
+                    try await Self.runTranscribeProcess(config: runConfig, bag: processBag)
                 }.value
 
                 self.lastResult = result
@@ -358,7 +361,7 @@ final class VoiceMemoTranscriber {
     private nonisolated static func runTranscribeProcess(
         config: TranscribeProcessConfig,
         bag: TranscriberProcessBag
-    ) throws -> TranscriptionResult {
+    ) async throws -> TranscriptionResult {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: config.binaryPath)
         proc.arguments = [
@@ -387,22 +390,88 @@ final class VoiceMemoTranscriber {
         bag.set(proc)
         defer { bag.set(nil) }
 
-        try proc.run()
-        let outData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-        let errData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-        proc.waitUntilExit()
+        // Drain stdout and stderr concurrently to avoid 64 KB pipe buffer deadlocks,
+        // and await termination asynchronously via terminationHandler instead of waitUntilExit().
+        let stdoutHandle = stdoutPipe.fileHandleForReading
+        let stderrHandle = stderrPipe.fileHandleForReading
 
-        guard proc.terminationStatus == 0 else {
-            let errText = String(data: errData, encoding: .utf8)?
+        let output: ProcessOutput = try await withCheckedThrowingContinuation { continuation in
+            let readGroup = DispatchGroup()
+            let collector = PipeDataCollector()
+
+            proc.terminationHandler = { finishedProcess in
+                readGroup.notify(queue: DispatchQueue.global(qos: .userInitiated)) {
+                    let (stdoutBytes, stderrBytes) = collector.snapshot()
+                    continuation.resume(returning: ProcessOutput(
+                        terminationStatus: finishedProcess.terminationStatus,
+                        stdout: stdoutBytes,
+                        stderr: stderrBytes
+                    ))
+                }
+            }
+
+            do {
+                try proc.run()
+            } catch {
+                proc.terminationHandler = nil
+                continuation.resume(throwing: error)
+                return
+            }
+
+            readGroup.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                collector.setStdout(stdoutHandle.readDataToEndOfFile())
+                readGroup.leave()
+            }
+
+            readGroup.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                collector.setStderr(stderrHandle.readDataToEndOfFile())
+                readGroup.leave()
+            }
+        }
+
+        guard output.terminationStatus == 0 else {
+            let errText = String(data: output.stderr, encoding: .utf8)?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? "Unknown error"
-            throw TranscriberError.processFailed(exitCode: proc.terminationStatus, detail: errText)
+            throw TranscriberError.processFailed(exitCode: output.terminationStatus, detail: errText)
         }
 
         // Trim any non-JSON preamble before the top-level object.
-        var payload = outData
+        var payload = output.stdout
         if let startIdx = payload.firstIndex(of: UInt8(ascii: "{")) {
             payload = payload[startIdx...]
         }
         return try TranscriptionResult.parse(jsonData: payload, fallbackInputURL: config.inputURL)
+    }
+}
+
+private struct ProcessOutput: Sendable {
+    let terminationStatus: Int32
+    let stdout: Data
+    let stderr: Data
+}
+
+private final class PipeDataCollector: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stdoutData = Data()
+    private var stderrData = Data()
+
+    func setStdout(_ data: Data) {
+        lock.lock()
+        stdoutData = data
+        lock.unlock()
+    }
+
+    func setStderr(_ data: Data) {
+        lock.lock()
+        stderrData = data
+        lock.unlock()
+    }
+
+    func snapshot() -> (Data, Data) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (stdoutData, stderrData)
     }
 }

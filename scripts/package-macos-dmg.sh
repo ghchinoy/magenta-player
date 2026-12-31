@@ -112,6 +112,19 @@ sign_binary "${APP_BUNDLE}" "${APP_ENTITLEMENTS}"
 # 4d. Deep strict verification IS recommended for verifying the sealed bundle.
 codesign --verify --deep --strict --verbose=2 "${APP_BUNDLE}"
 
+staple_with_retry() {
+  local target="$1"
+  local attempt
+  for attempt in 1 2 3 4; do
+    if xcrun stapler staple "${target}"; then
+      return 0
+    fi
+    echo "    Waiting for Apple CloudKit ticket propagation (attempt ${attempt}/4)..."
+    sleep 5
+  done
+  xcrun stapler staple "${target}"
+}
+
 # 5. Notarize & staple the .app bundle BEFORE assembling the DMG (offline Gatekeeper ticket).
 if [[ "${SIGN_ID}" != "-" && -n "${NOTARY_PROFILE:-}" ]]; then
   APP_ZIP="${OUT_DIR}/MagentaPlayer-${VERSION}-${ARCH}-app.zip"
@@ -120,7 +133,7 @@ if [[ "${SIGN_ID}" != "-" && -n "${NOTARY_PROFILE:-}" ]]; then
   ditto -c -k --keepParent "${APP_BUNDLE}" "${APP_ZIP}"
   xcrun notarytool submit "${APP_ZIP}" --keychain-profile "${NOTARY_PROFILE}" --wait
   rm -f "${APP_ZIP}"
-  xcrun stapler staple "${APP_BUNDLE}"
+  staple_with_retry "${APP_BUNDLE}"
   xcrun stapler validate "${APP_BUNDLE}"
   spctl --assess --type execute --verbose=4 "${APP_BUNDLE}"
 fi
@@ -162,7 +175,7 @@ if [[ "${SIGN_ID}" != "-" ]]; then
   if [[ -n "${NOTARY_PROFILE:-}" ]]; then
     echo "==> Notarizing ${DMG_NAME} (profile: ${NOTARY_PROFILE})"
     xcrun notarytool submit "${DMG_PATH}" --keychain-profile "${NOTARY_PROFILE}" --wait
-    xcrun stapler staple "${DMG_PATH}"
+    staple_with_retry "${DMG_PATH}"
     xcrun stapler validate "${DMG_PATH}"
   fi
 fi

@@ -68,12 +68,12 @@ struct WaveformView: View {
                     lineWidth: 0.5
                 )
             }
-            .cornerRadius(8)
+            .clipShape(.rect(cornerRadius: 8, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 8)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .stroke(Color.secondary.opacity(0.15), lineWidth: 1)
             )
-            .opacity(isPlaying ? 1.0 : 0.35)
+            .opacity(isPlaying ? 1.0 : 0.4)
             .animation(.easeOut(duration: 0.3), value: isPlaying)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Stereo audio waveform")

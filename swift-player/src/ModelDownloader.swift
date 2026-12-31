@@ -162,14 +162,18 @@ final class ModelDownloader: NSObject {
     // MARK: - Listing
 
     private nonisolated func listFiles(path: String) async throws -> [HFFile] {
-        let url = URL(string: "https://huggingface.co/api/models/\(repo)/tree/\(revision)/\(path)")!
-        let (data, response) = try await URLSession.shared.data(from: url)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-            throw NSError(domain: "ModelDownloader", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: "Failed to list \(path) on HuggingFace."
-            ])
-        }
-        return try JSONDecoder().decode([HFFile].self, from: data)
+        let repoName = repo
+        let rev = revision
+        return try await Task.detached(priority: .userInitiated) {
+            let url = URL(string: "https://huggingface.co/api/models/\(repoName)/tree/\(rev)/\(path)")!
+            let (data, response) = try await URLSession.shared.data(from: url)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                throw NSError(domain: "ModelDownloader", code: 1, userInfo: [
+                    NSLocalizedDescriptionKey: "Failed to list \(path) on HuggingFace."
+                ])
+            }
+            return try JSONDecoder().decode([HFFile].self, from: data)
+        }.value
     }
 
     // MARK: - Download orchestration

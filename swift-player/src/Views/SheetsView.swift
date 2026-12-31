@@ -68,12 +68,12 @@ struct DownloadModelSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text("Download Models from HuggingFace")
+            Text("Download Models from Hugging Face")
                 .font(.title2).fontWeight(.bold)
                 .padding(.top, 24)
             Text("Magenta RealTime 2 synthesis weights & Gemma 4 E4B Music Theory LoRA")
                 .font(.caption)
-                .foregroundColor(.secondary)
+                .foregroundStyle(.secondary)
                 .padding(.bottom, 18)
 
             if downloader.isDownloading {
@@ -85,7 +85,7 @@ struct DownloadModelSheet: View {
             if let err = downloader.errorMessage {
                 Label(err, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
-                    .foregroundColor(.red)
+                    .foregroundStyle(.red)
                     .padding(.horizontal)
                     .padding(.bottom, 12)
             }
@@ -103,7 +103,7 @@ struct DownloadModelSheet: View {
             }
             .padding()
         }
-        .frame(width: 440)
+        .frame(width: 460)
         .task {
             await downloader.refreshLocalStatus(modelIds: downloadableModels.map(\.id))
         }
@@ -118,7 +118,7 @@ struct DownloadModelSheet: View {
                     systemImage: "info.circle"
                 )
                 .font(.footnote)
-                .foregroundColor(.secondary)
+                .foregroundStyle(.secondary)
                 .padding(.horizontal)
             }
 
@@ -156,13 +156,13 @@ struct DownloadModelSheet: View {
             HStack {
                 Text(downloader.statusMessage)
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer()
                 Text("\(Int(downloader.overallProgress * 100))%")
                     .font(.caption.monospacedDigit())
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(.secondary)
             }
         }
         .padding(.horizontal)
@@ -183,29 +183,29 @@ private struct ModelDownloadRow: View {
                     Text(model.id).font(.body).fontWeight(.semibold)
                     if alreadyDownloaded {
                         Image(systemName: "checkmark.circle.fill")
-                            .foregroundColor(.green)
+                            .foregroundStyle(.green)
                             .font(.caption)
                             .accessibilityLabel("Downloaded")
                     }
                 }
                 Text("\(model.params) · \(model.hardware)")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(.secondary)
                 Text(byteFormatter.string(fromByteCount: model.modelBytes))
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(.secondary)
             }
             Spacer()
             Button(alreadyDownloaded ? "Load" : "Download") {
                 alreadyDownloaded ? onLoad() : onDownload()
             }
-            .buttonStyle(.borderedProminent)
-            .tint(alreadyDownloaded ? .green : .indigo)
+            .buttonStyle(.bordered)
+            .tint(alreadyDownloaded ? .green : .accentColor)
         }
         .padding(.vertical, 8)
         .padding(.horizontal, 12)
-        .background(Color.secondary.opacity(0.08))
-        .cornerRadius(8)
+        .background(Color(nsColor: .controlBackgroundColor))
+        .clipShape(.rect(cornerRadius: 8, style: .continuous))
     }
 }
 
@@ -223,18 +223,18 @@ private struct TheoryAdapterDownloadRow: View {
                         .font(.body).fontWeight(.semibold)
                     if alreadyDownloaded {
                         Image(systemName: "checkmark.circle.fill")
-                            .foregroundColor(.green)
+                            .foregroundStyle(.green)
                             .font(.caption)
                             .accessibilityLabel("Cached")
                     }
                 }
                 Text("Gemma 4 E4B MLX · 12 modes, 4 meters · SHA-256 verified")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(.secondary)
                 HStack(spacing: 8) {
                     Text("21.3 MB")
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.secondary)
                     Link(repoID, destination: URL(string: "https://huggingface.co/\(repoID)")!)
                         .font(.caption)
                 }
@@ -243,13 +243,13 @@ private struct TheoryAdapterDownloadRow: View {
             Button(alreadyDownloaded ? "Reveal" : "Download") {
                 alreadyDownloaded ? onReveal() : onDownload()
             }
-            .buttonStyle(.borderedProminent)
-            .tint(alreadyDownloaded ? .green : .indigo)
+            .buttonStyle(.bordered)
+            .tint(alreadyDownloaded ? .green : .accentColor)
         }
         .padding(.vertical, 8)
         .padding(.horizontal, 12)
-        .background(Color.secondary.opacity(0.08))
-        .cornerRadius(8)
+        .background(Color(nsColor: .controlBackgroundColor))
+        .clipShape(.rect(cornerRadius: 8, style: .continuous))
     }
 }
 
@@ -280,13 +280,15 @@ struct AboutView: View {
                         .interpolation(.high)
                         .aspectRatio(contentMode: .fit)
                         .frame(width: 160, height: 160)
-                        .cornerRadius(32)
+                        .clipShape(.rect(cornerRadius: 32, style: .continuous))
                         .shadow(radius: 12)
                         .accessibilityLabel("Magenta Player logo")
                 } else {
                     Image(systemName: "waveform.circle.fill")
-                        .font(.system(size: 80))
-                        .foregroundColor(.accentColor)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 80, height: 80)
+                        .foregroundStyle(Color.accentColor)
                         .accessibilityHidden(true)
                 }
             }
@@ -297,7 +299,7 @@ struct AboutView: View {
                 .font(.title).fontWeight(.bold)
             Text("Version \(version)")
                 .font(.subheadline)
-                .foregroundColor(.secondary)
+                .foregroundStyle(.secondary)
                 .padding(.bottom, 12)
 
             Divider().padding(.horizontal, 40)
@@ -305,7 +307,7 @@ struct AboutView: View {
             VStack(spacing: 4) {
                 Text("Loaded Model")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(.secondary)
                     .textCase(.uppercase)
                     .tracking(0.8)
                 Text(modelDescription)

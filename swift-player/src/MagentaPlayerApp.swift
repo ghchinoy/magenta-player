@@ -1,10 +1,16 @@
 import AppKit
 import SwiftUI
 
-/// AppKit delegate providing a native macOS Dock menu for background playback control.
+/// AppKit delegate providing regular activation for standalone SwiftPM launches
+/// and a native macOS Dock menu for background playback control.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var playerManager: PlayerManager?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+    }
 
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         guard let player = playerManager else { return nil }
@@ -65,8 +71,8 @@ struct MagentaPlayerApp: App {
     @State private var showingDownload = false
 
     var body: some Scene {
-        // Single-instance native macOS Window (macOS 14+)
-        Window("Magenta RealTime", id: "main") {
+        // Primary resizable macOS studio window
+        WindowGroup("Magenta RealTime", id: "studio") {
             PlayerView(
                 playerManager: playerManager,
                 downloader: downloader,
@@ -75,7 +81,7 @@ struct MagentaPlayerApp: App {
                 showingAbout: $showingAbout,
                 showingDownload: $showingDownload
             )
-            .frame(minWidth: 820, minHeight: 720)
+            .frame(minWidth: 700, minHeight: 480)
             .onAppear {
                 let manager = playerManager
                 appDelegate.playerManager = manager
@@ -95,8 +101,9 @@ struct MagentaPlayerApp: App {
                 }
             }
         }
-        .windowStyle(.hiddenTitleBar)
-        .windowToolbarStyle(.unified(showsTitle: false))
+        .defaultSize(width: 960, height: 560)
+        .windowResizability(.contentMinSize)
+        .windowToolbarStyle(.unified(showsTitle: true))
         .commands {
             // Standard About panel replaced with our custom sheet
             CommandGroup(replacing: .appInfo) {
@@ -118,7 +125,7 @@ struct MagentaPlayerApp: App {
                 .keyboardShortcut("o", modifiers: .command)
                 .disabled(playerManager.isLoadingModel)
 
-                Button("Download Model…") {
+                Button("Download Models…") {
                     showingDownload = true
                 }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
@@ -167,6 +174,15 @@ struct MagentaPlayerApp: App {
                 .keyboardShortcut("r", modifiers: .command)
                 .disabled(!playerManager.state.isGenerating)
             }
+        }
+
+        // Native macOS Settings scene (⌘,)
+        Settings {
+            MagentaSettingsView(
+                voiceTranscriber: voiceTranscriber,
+                earBridge: playerManager.earBridge,
+                liveMicBridge: liveMicBridge
+            )
         }
 
         // Menu bar quick-toggle so creators can toggle Live Mic -> CoreMIDI while in Logic/Ableton

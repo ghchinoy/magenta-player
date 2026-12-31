@@ -8,15 +8,24 @@ struct VoiceMemoPanelView: View {
     var onApplyPrompt: (String) -> Void
 
     @State private var isDropTargeted = false
+    @Environment(\.controlActiveState) private var controlActiveState
+
+    private var isWindowActive: Bool { controlActiveState != .inactive }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "waveform.and.magnifyingglass")
-                    .foregroundColor(.accentColor)
+                    .foregroundStyle(isWindowActive ? Color.accentColor : .secondary)
+                    .frame(width: 18)
+                    .accessibilityHidden(true)
                 Text("Voice Memo → MIDI & Sheet Music")
                     .font(.headline)
+                    .lineLimit(1)
                 Spacer()
+            }
+
+            HStack(spacing: 8) {
                 Picker("Prefilter", selection: $transcriber.prefilter) {
                     ForEach(TranscribePrefilterOption.allCases) { opt in
                         Text(opt.label).tag(opt)
@@ -25,7 +34,6 @@ struct VoiceMemoPanelView: View {
                 .labelsHidden()
                 .pickerStyle(.menu)
                 .controlSize(.small)
-                .frame(width: 112)
                 .accessibilityLabel("Ear Prefilter Mode")
 
                 Picker("Backend", selection: $transcriber.backend) {
@@ -36,8 +44,9 @@ struct VoiceMemoPanelView: View {
                 .labelsHidden()
                 .pickerStyle(.menu)
                 .controlSize(.small)
-                .frame(width: 152)
                 .accessibilityLabel("Transcription Backend")
+
+                Spacer()
             }
 
             dropZone
@@ -45,11 +54,12 @@ struct VoiceMemoPanelView: View {
             if let errorMessage = transcriber.errorMessage {
                 HStack(alignment: .top, spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundColor(.orange)
+                        .foregroundStyle(.orange)
                         .font(.caption)
+                        .accessibilityHidden(true)
                     Text(errorMessage)
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.secondary)
                         .textSelection(.enabled)
                 }
             }
@@ -58,47 +68,53 @@ struct VoiceMemoPanelView: View {
                 resultCard(result)
             }
         }
-        .padding(.horizontal)
     }
 
     private var dropZone: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 8) {
             if transcriber.isTranscribing {
                 HStack(spacing: 8) {
                     ProgressView()
                         .controlSize(.small)
+                        .accessibilityHidden(true)
                     Text("Transcribing \(transcriber.activeFileName ?? "recording")…")
                         .font(.subheadline)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                     Spacer()
                     Button("Cancel") {
                         transcriber.cancel()
                     }
                     .controlSize(.small)
+                    .buttonStyle(.bordered)
                 }
             } else {
                 HStack(spacing: 10) {
                     Image(systemName: isDropTargeted ? "arrow.down.doc.fill" : "music.note.list")
                         .font(.title3)
-                        .foregroundColor(isDropTargeted ? .accentColor : .secondary)
+                        .foregroundStyle(isDropTargeted && isWindowActive ? Color.accentColor : .secondary)
+                        .frame(width: 24)
+                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Drop a Voice Memo or audio clip here (.m4a, .wav, .mp3, .mp4)")
+                        Text("Drop a Voice Memo or audio clip (.m4a, .wav, .mp3)")
                             .font(.subheadline)
-                        Text("Extracts Key, Mode, Meter, Chords, playable .mid, and .musicxml")
+                        Text("Extracts Key, Mode, Meter, Chords, .mid, and .musicxml")
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(.secondary)
                     }
                     Spacer()
                     Button("Choose File…") {
                         transcriber.pickAndTranscribe()
                     }
                     .controlSize(.small)
+                    .buttonStyle(.bordered)
                 }
             }
         }
         .padding(12)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(isDropTargeted ? Color.accentColor.opacity(0.12) : Color.secondary.opacity(0.08))
+                .fill(isDropTargeted ? Color.accentColor.opacity(0.12) : Color(nsColor: .controlBackgroundColor))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -115,20 +131,23 @@ struct VoiceMemoPanelView: View {
     private func resultCard(_ result: TranscriptionResult) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             // Top badges: Key/Mode, Meter, BPM, Confidence
-            HStack(spacing: 8) {
-                badge(result.displayKeyAndMode, tint: .accentColor)
-                badge(result.meter, tint: .blue)
-                if result.tempoBPM > 0 {
-                    badge("\(Int(result.tempoBPM.rounded())) BPM", tint: .purple)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    badge(result.displayKeyAndMode, tint: .accentColor)
+                    badge(result.meter, tint: .blue)
+                    if result.tempoBPM > 0 {
+                        badge("\(Int(result.tempoBPM.rounded())) BPM", tint: .purple)
+                    }
+                    badge(
+                        "\(result.confidencePercent)% conf",
+                        tint: result.confidence >= 0.78 ? .green : .orange
+                    )
+                    Text(result.escalated ? "Gemini (\(result.backend))" : "Local MLX (\(result.earAppliedPrefilter))")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
-                badge(
-                    "\(result.confidencePercent)% conf",
-                    tint: result.confidence >= 0.78 ? .green : .orange
-                )
-                Spacer()
-                Text(result.escalated ? "Gemini (\(result.backend))" : "Local MLX (\(result.earAppliedPrefilter))")
-                    .font(.caption2)
-                    .foregroundColor(.secondary)
             }
 
             // Chord progression pills + copy action
@@ -136,15 +155,21 @@ struct VoiceMemoPanelView: View {
                 HStack(spacing: 6) {
                     Text("Chords:")
                         .font(.caption)
-                        .foregroundColor(.secondary)
-                    ForEach(Array(result.chords.enumerated()), id: \.offset) { _, chord in
-                        Text(chord)
-                            .font(.system(.caption, design: .monospaced).weight(.semibold))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(Color.secondary.opacity(0.14), in: Capsule())
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: true, vertical: false)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(spacing: 5) {
+                            ForEach(Array(result.chords.enumerated()), id: \.offset) { _, chord in
+                                Text(chord)
+                                    .font(.caption.monospaced().weight(.semibold))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(Color.secondary.opacity(0.14), in: Capsule())
+                            }
+                        }
                     }
-                    Spacer()
                     Button("Copy") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(result.chords.joined(separator: " | "), forType: .string)
@@ -157,10 +182,10 @@ struct VoiceMemoPanelView: View {
             // Drag-out export chips directly into Logic / Ableton / MuseScore
             HStack(spacing: 8) {
                 if let midiURL = result.midiURL {
-                    draggableExportChip(title: "Drag MIDI (.mid)", systemImage: "pianokeys", url: midiURL)
+                    draggableExportChip(title: "Drag MIDI", systemImage: "pianokeys", url: midiURL)
                 }
                 if let xmlURL = result.musicXMLURL {
-                    draggableExportChip(title: "Drag Score (.musicxml)", systemImage: "doc.text.fill", url: xmlURL)
+                    draggableExportChip(title: "Drag Score", systemImage: "doc.text.fill", url: xmlURL)
                 }
                 if let dirURL = result.midiURL?.deletingLastPathComponent() ?? result.planURL?.deletingLastPathComponent() {
                     Button {
@@ -181,31 +206,38 @@ struct VoiceMemoPanelView: View {
                             .font(.caption)
                     }
                     .controlSize(.small)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bordered)
+                    .tint(.accentColor)
                     .help("Load suggested accompaniment prompt into Magenta RealTime: \(firstProposal.prompt)")
                 }
             }
         }
         .padding(10)
-        .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     private func badge(_ text: String, tint: Color) -> some View {
-        Text(text)
+        let resolvedTint = isWindowActive ? tint : .secondary
+        return Text(text)
             .font(.caption.weight(.semibold))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(tint.opacity(0.16), in: Capsule())
-            .foregroundColor(tint)
+            .background(resolvedTint.opacity(0.16), in: Capsule())
+            .foregroundStyle(resolvedTint)
     }
 
     private func draggableExportChip(title: String, systemImage: String, url: URL) -> some View {
-        Label(title, systemImage: systemImage)
+        let resolvedTint = isWindowActive ? Color.accentColor : .secondary
+        return Label(title, systemImage: systemImage)
             .font(.caption.weight(.medium))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
-            .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .foregroundColor(.accentColor)
+            .background(resolvedTint.opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .foregroundStyle(resolvedTint)
             .draggable(url)
             .help("Drag directly into Logic Pro, Ableton Live, GarageBand, or MuseScore (\(url.lastPathComponent))")
     }

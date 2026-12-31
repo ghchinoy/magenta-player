@@ -1,9 +1,13 @@
 import Foundation
 import Observation
+import os
 import SwiftUI
 import AVFoundation
 import CoreMIDI
 import MagentaBridge
+
+private let audioEngineLogger = Logger(subsystem: "com.magenta.magenta-player", category: "AudioEngine")
+private let playerManagerLogger = Logger(subsystem: "com.magenta.magenta-player", category: "PlayerManager")
 
 // MARK: - Player errors
 
@@ -231,14 +235,14 @@ final class AudioEngineManager: @unchecked Sendable {
                     try engine.start()
                     isStarted = true
                 } catch {
-                    print("[AudioEngineManager] Failed to restart: \(error)")
+                    audioEngineLogger.error("Failed to restart audio engine: \(error.localizedDescription, privacy: .public)")
                 }
             }
             return
         }
 
         guard let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2) else {
-            print("[AudioEngineManager] Failed to create 48 kHz stereo AVAudioFormat.")
+            audioEngineLogger.error("Failed to create 48 kHz stereo AVAudioFormat.")
             return
         }
 
@@ -292,7 +296,7 @@ final class AudioEngineManager: @unchecked Sendable {
             try engine.start()
             isStarted = true
         } catch {
-            print("[AudioEngineManager] Failed to start: \(error)")
+            audioEngineLogger.error("Failed to start audio engine: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -417,7 +421,7 @@ final class PlayerManager {
             EngineHandle()
         }.value
         if created == nil {
-            print("[PlayerManager] WARNING: magentart_create() returned nil — engine unavailable.")
+            playerManagerLogger.warning("magentart_create() returned nil — engine unavailable.")
         }
         if handle == nil {
             handle = created
